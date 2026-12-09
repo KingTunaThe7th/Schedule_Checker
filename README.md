@@ -1,0 +1,103 @@
+# Shift Calendar — roster PDF → monthly shift calendar
+
+Flutter (Material 3) app that reads monthly employee work-schedule PDFs **on the
+device**, stores the parsed roster locally, and shows one employee's shift
+calendar month by month.
+
+## What it does
+
+1. **Import** — pick a roster PDF with `file_picker` (a copy is kept in app
+   documents).
+2. **Parse on device** — `pdfrx` (PDFium) extracts positioned glyphs, and a
+   layout-driven parser rebuilds the roster table. Nothing is uploaded.
+3. **Persist** — the parsed roster is stored as JSON in a `hive_ce` box, so the
+   schedule survives restarts until a new PDF is imported.
+4. **Search** — a searchable employee sheet filters staff live by **name**,
+   **employee no.** (`No.` column) or **payroll no.**
+5. **View** — calendar grid or list of every day of the month, colour coded.
+
+### Colour rules
+
+| Colour | Meaning |
+| --- | --- |
+| `#FFFFFF` | Normal work shift |
+| `#BBDEFB` | Day off (`Day Off` in the roster) |
+| `#E1BEE7` | Stand-by / night shift (starts >= 22:00 and runs through 07:00) |
+| `#ECEFF1` | Training (`TRN`) / anything unrecognised — *not specified by the brief* |
+
+Every colour is paired with a text label and a legend, so nothing relies on
+colour alone.
+
+## The PDF layout the parser expects
+
+Extracted from `12. Roster WBA for Dec 2026_Send - signed.pdf` (A4 landscape,
+44 employees, 3 pages — pages 1–2 roster, page 3 an Acrobat Sign certificate
+that is skipped):
+
+- Header `FOR: DECEMBER 2026` supplies the month/year.
+- Columns: `No.` (1..44), `NAME`, `Payroll No.` (5 digits), then 31 day columns
+  on a fixed 19.32 pt pitch, then `Total Hour Curr`/`YTD`.
+- A `1 2 3 ... 31` strip defines the day-column geometry.
+- Cells only ever contain `HH:MM-HH:MM`, `Day Off` or `TRN` (no blank cells).
+- **Narrow cells wrap over two lines** (`16:00-` / `00:00`) and `Day Off` splits
+  into two words — so cells are rebuilt per column and re-joined.
+
+Parsing strategy (validated against the real file):
+
+1. Group glyphs into words, then rows by vertical proximity.
+2. Find the day-header row (ascending run of integers starting at 1) and derive
+   column centres/pitch.
+3. Take the far-left `No.` of each row as the row anchor; estimate row pitch.
+4. Assign each day-column's words to rows by **clustering the column vertically**
+   (keeps wrapped second lines together).
+5. `No.` = leftmost number, `Payroll No.` = rightmost number left of the grid,
+   `NAME` = remaining words.
+6. Re-join each cell, then normalise `16:00- 00:00` to `16:00-00:00`.
+
+## Project layout
+
+```
+lib/
+├── main.dart                     # pdfrx + Hive init, controller wiring
+├── app.dart                      # MaterialApp
+├── models/                       # Roster, Employee, DayShift, ShiftKind
+├── parsing/
+│   ├── text_chunk.dart           # positioned text (no pdfrx types)
+│   ├── roster_parser.dart        # pure-Dart layout parser
+│   └── pdf_roster_importer.dart  # pdfrx glyph extraction -> parser
+├── data/roster_repository.dart   # Hive persistence (JSON, no codegen)
+├── state/roster_controller.dart  # ChangeNotifier: import/selection/errors
+├── theme/app_theme.dart          # M3 theme + shift palette
+└── ui/                           # home screen + widgets
+test/                             # parser/model/widget tests + real fixtures
+tool/                             # pure-Dart verification scripts
+```
+
+## Verify
+
+```bash
+flutter analyze                     # 0 issues
+dart run tool/verify_parser.dart    # parses the real PDF geometry -> 44 x 31
+dart run tool/verify_models.dart    # classification, durations, JSON round trip
+flutter test                        # unit + widget tests
+```
+
+`tool/verify_*.dart` need no native toolchain, so they also work on machines
+without clang/NDK. `flutter test` builds native asset hooks, which on Linux
+requires `clang`, `cmake` and `ninja`.
+
+## Build & run (Android)
+
+```bash
+flutter build apk --debug
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Notes:
+
+- `pdfrx` ships PDFium through Dart **native assets**; the Android build needs an
+  NDK (`sdkmanager "ndk;28.2.13676358"`).
+- In debug builds the empty screen offers *Load sample roster (debug)*, which
+  parses `assets/sample_roster.pdf` (fictional staff) through the same pdfrx
+  pipeline — handy for a smoke test without a real roster.
+- Imported PDFs and the parsed roster stay on the device.
