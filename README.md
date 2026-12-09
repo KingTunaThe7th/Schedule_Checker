@@ -71,7 +71,57 @@ lib/
 └── ui/                           # home screen + widgets
 test/                             # parser/model/widget tests + real fixtures
 tool/                             # pure-Dart verification scripts
+tools/
+├── web_entry.dart                # dart:js_interop bridge (window.parseRoster)
+└── build_single_file.py          # assembles dist/shift-calendar.html
+web_app/                          # sources for the single-file web build
+├── index.template.html, app.css, app.js, icon-180.png
+└── vendor/                       # PDF.js (downloaded once, inlined, git-ignored)
+dist/shift-calendar.html          # ← the single-file web app (git-ignored)
 ```
+
+## Web build — one file, no server
+
+`dist/shift-calendar.html` (**~2 MB**) is a **self-contained** build of the same
+app: open it directly, email it, or drop it on any static host. Everything is
+inlined — the UI (HTML/CSS/JS), PDF.js + its worker, the compiled Dart parser,
+an icon and a sample roster. Nothing is fetched at runtime.
+
+```bash
+python3 tools/build_single_file.py            # rebuild (needs `dart` on PATH)
+```
+
+Two ways to run it:
+
+| How | Command | Notes |
+| --- | --- | --- |
+| Open the file | double-click `dist/shift-calendar.html` | works offline; `localStorage` may be blocked on `file://` (falls back to in-memory) |
+| Serve locally | `python3 -m http.server 8080 --directory dist` → `http://localhost:8080/shift-calendar.html` | persistence works; add `--bind 0.0.0.0` to open it from a phone on the same Wi-Fi |
+
+**Phones / iOS**: the page is responsive (safe-area insets, 44 px targets, 16 px
+inputs so Safari doesn't zoom), and ships the `apple-mobile-web-app-*` meta tags
+so Safari's *Add to Home Screen* opens it full-screen. The PDF picker is a plain
+`<input type="file">`, so it can read a roster straight from the iOS **Files** app.
+A native iOS `.ipa` would need macOS + Xcode (`flutter create --platforms=ios .`);
+this environment can only verify iOS *Safari* behaviour.
+
+### How the web build reuses the app's logic
+
+`tools/web_entry.dart` exposes `window.parseRoster(pagesJson, fileName)` and is
+compiled with `dart compile js`. It imports the **same** `lib/parsing` +
+`lib/models` sources the Android app uses, so the layout algorithm, the
+`22:00→07:00` stand-by rule and the colour mapping cannot drift between
+platforms. PDF.js is used only to turn glyphs into positioned words:
+
+```
+PDF  →  PDF.js getTextContent()  →  [{w,h,words:[[l,t,r,b,text]…]}]  →  parseRoster()  →  UI
+```
+
+Verified in headless Chromium at an iPhone 13 viewport: real signed PDF →
+**December 2026, 44 staff**, 31 cells/row, search `11899` → *Nov Sina*, purple
+`#E1BEE7` stand-by cell, `#BBDEFB` days off, `#ECEFF1` training, day-detail sheet,
+31-row list view, selection restored after reload, zero console errors — and the
+same flow works from `file://`.
 
 ## Verify
 
@@ -79,6 +129,7 @@ tool/                             # pure-Dart verification scripts
 flutter analyze                     # 0 issues
 dart run tool/verify_parser.dart    # parses the real PDF geometry -> 44 x 31
 dart run tool/verify_models.dart    # classification, durations, JSON round trip
+python3 tools/build_single_file.py  # rebuild the single-file web app
 flutter test                        # unit + widget tests
 ```
 

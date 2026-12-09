@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Shift Calendar</title>
+    <meta
+      name="description"
+      content="Reads a monthly employee roster PDF on your device and shows a colour-coded shift calendar."
+    />
+    <meta name="theme-color" content="#0B57D0" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Shift Calendar" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="apple-touch-icon" href="data:image/png;base64,{{ICON_B64}}" />
+    <link rel="icon" href="data:image/png;base64,{{ICON_B64}}" />
+    <style>
+      {{CSS}}
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <!-- Inlined binary payloads: kept out of JS string literals on purpose. -->
+    <script type="text/plain" id="pdf-worker-b64">{{PDF_WORKER_B64}}</script>
+    <script type="text/plain" id="sample-pdf-b64">{{SAMPLE_PDF_B64}}</script>
+
+    <script>
+      {{PDFJS}}
+    </script>
+    <script>
+      {{PARSER}}
+    </script>
+    <script>
+      {{APP}}
+    </script>
+  </body>
+</html>
