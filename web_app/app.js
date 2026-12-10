@@ -451,6 +451,7 @@
       '<button class="btn" data-action="import">' + icon('upload') +
       'Import roster PDF</button>' +
       '<button class="btn text" data-action="sample">Load sample roster</button>' +
+      '<p class="hint">or drag a PDF onto this window</p>' +
       '</section>'
     );
   }
@@ -836,10 +837,119 @@
     importBytes(new Uint8Array(buffer), file.name);
   }
 
+  // -------------------------------------------------------- drag & drop ----
+
+  // Counts enter/leave pairs so moving over child elements does not flicker
+  // the overlay off and on again.
+  var dragDepth = 0;
+
+  function dragHasFiles(dataTransfer) {
+    if (!dataTransfer || !dataTransfer.types) return false;
+    var types = dataTransfer.types;
+    for (var i = 0; i < types.length; i++) {
+      if (types[i] === 'Files') return true;
+    }
+    return false;
+  }
+
+  function setDropVisible(visible) {
+    var overlay = document.getElementById('drop-overlay');
+    if (!overlay) return;
+    overlay.classList.toggle('is-visible', visible);
+    overlay.setAttribute('aria-hidden', visible ? 'false' : 'true');
+  }
+
+  function resetDrag() {
+    dragDepth = 0;
+    setDropVisible(false);
+  }
+
+  function isPdfFile(file) {
+    if (!file) return false;
+    if (String(file.type || '').toLowerCase() === 'application/pdf') return true;
+    return /\.pdf$/i.test(String(file.name || ''));
+  }
+
+  // Prefer a PDF when several files are dropped; otherwise keep the first one
+  // so its name can be reported back in the error banner.
+  function pickDroppedFile(fileList) {
+    if (!fileList || !fileList.length) return null;
+    for (var i = 0; i < fileList.length; i++) {
+      if (isPdfFile(fileList[i])) return fileList[i];
+    }
+    return fileList[0];
+  }
+
+  async function importFile(file) {
+    try {
+      var buffer = await file.arrayBuffer();
+      importBytes(new Uint8Array(buffer), file.name || 'roster.pdf');
+    } catch (error) {
+      state.error = {
+        message: 'Could not read this PDF.',
+        details: String((error && error.message) || error)
+      };
+      render();
+    }
+  }
+
+  function onDrop(event) {
+    event.preventDefault();
+    resetDrag();
+    var file = pickDroppedFile(event.dataTransfer && event.dataTransfer.files);
+    if (!file) return;
+    if (!isPdfFile(file)) {
+      state.error = {
+        message: 'That file is not a PDF.',
+        details: 'Dropped "' + (file.name || 'unknown file') +
+          '". Drop the monthly roster PDF instead.'
+      };
+      render();
+      return;
+    }
+    importFile(file);
+  }
+
+  function installDragAndDrop() {
+    window.addEventListener('dragenter', function (event) {
+      if (!dragHasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      setDropVisible(true);
+    });
+
+    window.addEventListener('dragover', function (event) {
+      if (!dragHasFiles(event.dataTransfer)) return;
+      // Without preventDefault the browser rejects the drop and may open the
+      // file in a new tab instead of handing it to the app.
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      if (dragDepth === 0) {
+        dragDepth = 1;
+        setDropVisible(true);
+      }
+    });
+
+    window.addEventListener('dragleave', function (event) {
+      if (!dragHasFiles(event.dataTransfer)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setDropVisible(false);
+    });
+
+    // Dropping anywhere on the page is accepted, not just on the button.
+    window.addEventListener('drop', onDrop);
+
+    // Safety nets: the counter can miss an event when the drag exits the
+    // window, which would leave the overlay stuck on screen.
+    window.addEventListener('dragend', resetDrag);
+    window.addEventListener('blur', resetDrag);
+  }
+
   function boot() {
     installWorker();
     restore();
     render();
+    installDragAndDrop();
 
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', function (event) {
@@ -849,7 +959,9 @@
       if (event.target && event.target.id === 'file-input') onFileChosen(event);
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && state.sheet) {
+      if (event.key !== 'Escape') return;
+      resetDrag();
+      if (state.sheet) {
         state.sheet = null;
         render();
       }

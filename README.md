@@ -105,6 +105,16 @@ so Safari's *Add to Home Screen* opens it full-screen. The PDF picker is a plain
 A native iOS `.ipa` would need macOS + Xcode (`flutter create --platforms=ios .`);
 this environment can only verify iOS *Safari* behaviour.
 
+**Drag & drop (desktop)**: drag the roster PDF from the file manager and drop it
+anywhere on the window — a full-window drop target fades in while a file is held
+over the page, `dragover` calls `preventDefault()` so the browser hands the drop
+to the app instead of opening the PDF in a tab, and a non-PDF drop is rejected
+with a named error instead of failing silently. Several files at once are fine
+(the first PDF wins). `dragenter`/`dragleave` are depth-counted so passing over
+child elements doesn't flicker, and `dragend`/`blur`/`Esc` clear the overlay if
+it ever gets stranded. The hint line is hidden on touch-only devices
+(`@media (hover: none)`), where there is no drag gesture.
+
 ### How the web build reuses the app's logic
 
 `tools/web_entry.dart` exposes `window.parseRoster(pagesJson, fileName)` and is
@@ -122,6 +132,16 @@ Verified in headless Chromium at an iPhone 13 viewport: real signed PDF →
 `#E1BEE7` stand-by cell, `#BBDEFB` days off, `#ECEFF1` training, day-detail sheet,
 31-row list view, selection restored after reload, zero console errors — and the
 same flow works from `file://`.
+
+Drag & drop (Chromium, 1280x800): `dragenter` reveals the overlay (computed
+opacity settles at `1`, `aria-hidden="false"`, `pointer-events: none` so the page
+underneath stays clickable), `dragover` is `defaultPrevented` so the browser
+accepts the drop, `dragleave` and `Esc` hide it again, dropping the bundled
+sample PDF imports it (**January 2027, 6 staff, 31 days**), a `.txt` drop shows
+*"That file is not a PDF."* naming the file and leaves the loaded roster
+untouched, a `.txt` + `.pdf` drop still imports the PDF, and the dropped roster
+survives a reload. The empty-state hint renders on a desktop pointer and is
+hidden by `@media (hover: none)` on touch-only devices.
 
 ## Verify
 

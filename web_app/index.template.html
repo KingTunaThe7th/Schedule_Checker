@@ -25,6 +25,19 @@
   <body>
     <div id="root"></div>
 
+    <!-- Live outside #root so re-renders never destroy the drag & drop target. -->
+    <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+      <div class="drop-card">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Zm-1 7V3.5L18.5 9H13ZM12 18l-4-4h2.5v-3h3v3H16l-4 4Z"
+          />
+        </svg>
+        <p>Drop the roster PDF</p>
+        <small>Read on this device — never uploaded.</small>
+      </div>
+    </div>
+
     <!-- Inlined binary payloads: kept out of JS string literals on purpose. -->
     <script type="text/plain" id="pdf-worker-b64">{{PDF_WORKER_B64}}</script>
     <script type="text/plain" id="sample-pdf-b64">{{SAMPLE_PDF_B64}}</script>
