@@ -117,7 +117,7 @@ class EmployeeComparison {
     if (leftOff) return ComparisonStatus.rightWorksLeftOff;
     if (rightOff) return ComparisonStatus.leftWorksRightOff;
 
-    return _sameShift(left!, right!)
+    return _sameShift(left, right)
         ? ComparisonStatus.sameShift
         : ComparisonStatus.differentShift;
   }
