@@ -28,6 +28,7 @@ class RosterController extends ChangeNotifier {
   String? _errorMessage;
   String? _errorDetails;
   String? _selectedPayrollNo;
+  String? _comparePayrollNo;
   String? _lastAttemptedPath;
   String? _lastAttemptedName;
 
@@ -37,8 +38,12 @@ class RosterController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get errorDetails => _errorDetails;
   String? get selectedPayrollNo => _selectedPayrollNo;
+  String? get comparePayrollNo => _comparePayrollNo;
   bool get hasRoster => _roster != null;
   bool get canRetry => _lastAttemptedPath != null;
+
+  /// True when the roster has at least two employees to put side by side.
+  bool get canCompare => (_roster?.employees.length ?? 0) > 1;
 
   Employee? get selectedEmployee {
     final roster = _roster;
@@ -47,12 +52,31 @@ class RosterController extends ChangeNotifier {
         roster.sortedEmployees.first;
   }
 
+  /// The employee compared with [selectedEmployee], or `null` when the
+  /// comparison view is closed (or the stored selection is stale).
+  Employee? get compareEmployee {
+    final roster = _roster;
+    final payrollNo = _comparePayrollNo;
+    if (roster == null || payrollNo == null) return null;
+    final candidate = roster.byPayrollNo(payrollNo);
+    if (candidate == null) return null;
+    final primary = selectedEmployee;
+    if (primary != null && primary.payrollNo == candidate.payrollNo) {
+      return null;
+    }
+    return candidate;
+  }
+
+  bool get isComparing => compareEmployee != null;
+
   /// Restores the schedule saved by the previous session.
   Future<void> bootstrap() async {
     try {
       _roster = _repository.load();
       _selectedPayrollNo = _repository.selectedPayrollNo;
+      _comparePayrollNo = _repository.comparePayrollNo;
       _ensureSelection();
+      _ensureComparison();
     } catch (error) {
       _errorMessage = 'Could not restore the saved roster.';
       _errorDetails = '$error';
@@ -114,8 +138,10 @@ class RosterController extends ChangeNotifier {
       _roster = roster;
       _selectedPayrollNo = roster.byPayrollNo(_selectedPayrollNo)?.payrollNo;
       _ensureSelection();
+      _ensureComparison();
       await _repository.save(roster);
       await _repository.saveSelection(_selectedPayrollNo);
+      await _repository.saveCompareSelection(_comparePayrollNo);
     } on RosterParseException catch (error) {
       _errorMessage = error.message;
       _errorDetails = error.details;
@@ -136,8 +162,53 @@ class RosterController extends ChangeNotifier {
 
   void selectEmployee(String? payrollNo) {
     if (payrollNo == null || payrollNo == _selectedPayrollNo) return;
+    // Picking the compared employee as the main one swaps the two sides instead
+    // of showing the same person twice.
+    if (payrollNo == _comparePayrollNo) {
+      _comparePayrollNo = _selectedPayrollNo;
+      unawaited(_repository.saveCompareSelection(_comparePayrollNo));
+    }
     _selectedPayrollNo = payrollNo;
     unawaited(_repository.saveSelection(payrollNo));
+    notifyListeners();
+  }
+
+  /// Sets (or clears, with `null`) the employee shown next to the main one.
+  void selectCompareEmployee(String? payrollNo) {
+    if (payrollNo == _selectedPayrollNo) return;
+    if (_comparePayrollNo == payrollNo) return;
+    _comparePayrollNo = payrollNo;
+    unawaited(_repository.saveCompareSelection(payrollNo));
+    notifyListeners();
+  }
+
+  /// Opens the comparison with the first other employee, or closes it when it
+  /// is already open.
+  void toggleCompare() {
+    if (_comparePayrollNo != null) {
+      selectCompareEmployee(null);
+      return;
+    }
+    final roster = _roster;
+    final primary = selectedEmployee;
+    if (roster == null || primary == null) return;
+    for (final employee in roster.sortedEmployees) {
+      if (employee.payrollNo != primary.payrollNo) {
+        selectCompareEmployee(employee.payrollNo);
+        return;
+      }
+    }
+  }
+
+  /// Swaps the left and right sides of the comparison.
+  void swapComparison() {
+    final primary = selectedEmployee;
+    final other = compareEmployee;
+    if (primary == null || other == null) return;
+    _selectedPayrollNo = other.payrollNo;
+    _comparePayrollNo = primary.payrollNo;
+    unawaited(_repository.saveSelection(_selectedPayrollNo));
+    unawaited(_repository.saveCompareSelection(_comparePayrollNo));
     notifyListeners();
   }
 
@@ -152,6 +223,7 @@ class RosterController extends ChangeNotifier {
     await _repository.clear();
     _roster = null;
     _selectedPayrollNo = null;
+    _comparePayrollNo = null;
     _errorMessage = null;
     _errorDetails = null;
     _lastAttemptedPath = null;
@@ -167,6 +239,19 @@ class RosterController extends ChangeNotifier {
     }
     if (roster.byPayrollNo(_selectedPayrollNo) == null) {
       _selectedPayrollNo = roster.sortedEmployees.first.payrollNo;
+    }
+  }
+
+  /// Drops the comparison when the stored employee is gone or is now the main
+  /// selection (e.g. after importing a different roster).
+  void _ensureComparison() {
+    final payrollNo = _comparePayrollNo;
+    if (payrollNo == null) return;
+    final primary = selectedEmployee;
+    if (_roster?.byPayrollNo(payrollNo) == null ||
+        primary == null ||
+        primary.payrollNo == payrollNo) {
+      _comparePayrollNo = null;
     }
   }
 

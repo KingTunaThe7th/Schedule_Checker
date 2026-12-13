@@ -19,11 +19,20 @@ class EmployeeSelector extends StatelessWidget {
     required this.employees,
     required this.selectedPayrollNo,
     required this.onSelected,
+    this.label = 'Find employee',
+    this.excludedPayrollNo,
   });
 
   final List<Employee> employees;
   final String? selectedPayrollNo;
   final ValueChanged<String?> onSelected;
+
+  /// Caption above the current selection ("Find employee" / "Compare with").
+  final String label;
+
+  /// Employee that cannot be picked here, so the two comparison sides can
+  /// never be the same person.
+  final String? excludedPayrollNo;
 
   Employee? get _selected {
     for (final employee in employees) {
@@ -47,7 +56,7 @@ class EmployeeSelector extends StatelessWidget {
         onTap: employees.isEmpty ? null : () => _openSearch(context),
         leading: const Icon(Icons.search),
         title: Text(
-          'Find employee',
+          label,
           style: theme.textTheme.labelSmall?.copyWith(
             color: ShiftPalette.mutedForeground,
           ),
@@ -74,6 +83,7 @@ class EmployeeSelector extends StatelessWidget {
       builder: (_) => _EmployeeSearchSheet(
         employees: employees,
         selectedPayrollNo: selectedPayrollNo,
+        excludedPayrollNo: excludedPayrollNo,
       ),
     );
     if (payrollNo != null) onSelected(payrollNo);
@@ -84,10 +94,12 @@ class _EmployeeSearchSheet extends StatefulWidget {
   const _EmployeeSearchSheet({
     required this.employees,
     required this.selectedPayrollNo,
+    this.excludedPayrollNo,
   });
 
   final List<Employee> employees;
   final String? selectedPayrollNo;
+  final String? excludedPayrollNo;
 
   @override
   State<_EmployeeSearchSheet> createState() => _EmployeeSearchSheetState();
@@ -106,7 +118,10 @@ class _EmployeeSearchSheetState extends State<_EmployeeSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final matches = widget.employees
+    final available = widget.employees
+        .where((employee) => employee.payrollNo != widget.excludedPayrollNo)
+        .toList();
+    final matches = available
         .where((employee) => employee.matches(_query))
         .toList();
 
@@ -144,7 +159,7 @@ class _EmployeeSearchSheetState extends State<_EmployeeSearchSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
               child: Text(
-                '${matches.length} of ${widget.employees.length} employees',
+                '${matches.length} of ${available.length} employees',
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: ShiftPalette.mutedForeground,
                 ),

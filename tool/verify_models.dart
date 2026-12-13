@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:schedule_checker/models/day_shift.dart';
 import 'package:schedule_checker/models/employee.dart';
+import 'package:schedule_checker/models/employee_comparison.dart';
 import 'package:schedule_checker/models/roster.dart';
 import 'package:schedule_checker/models/shift_kind.dart';
 
@@ -174,6 +175,64 @@ void main() {
   check('search by name', kit.matches('kit'));
   check('search by payroll', kit.matches('12270'));
   check('search rejects', !kit.matches('zzz'));
+
+  stdout.writeln('\nEmployee comparison');
+  final comparisonRoster = Roster(
+    month: 12,
+    year: 2026,
+    fileName: 'compare.pdf',
+    importedAt: DateTime(2026, 11, 19),
+    employees: [
+      Employee(
+        number: '1',
+        name: 'Kit Meng',
+        payrollNo: '12270',
+        shifts: {
+          1: DayShift.parse(1, '07:30-16:00'),
+          2: DayShift.parse(2, 'Day Off'),
+          3: DayShift.parse(3, '22:00-07:00'),
+          4: DayShift.parse(4, '07:30-16:00'),
+          5: DayShift.parse(5, 'Day Off'),
+        },
+      ),
+      Employee(
+        number: '2',
+        name: 'Muong Vannak',
+        payrollNo: '11897',
+        shifts: {
+          1: DayShift.parse(1, '07:30-16:00'),
+          2: DayShift.parse(2, 'Day Off'),
+          3: DayShift.parse(3, '22:00-07:00'),
+          4: DayShift.parse(4, '08:00-17:00'),
+          5: DayShift.parse(5, '07:30-16:00'),
+        },
+      ),
+    ],
+  );
+  final comparison = EmployeeComparison.build(
+    roster: comparisonRoster,
+    left: comparisonRoster.employees[0],
+    right: comparisonRoster.employees[1],
+  );
+  check('one row per day', comparison.days.length == 31);
+  check('identical shifts', comparison.identicalCount == 2);
+  check('both off', comparison.bothOffCount == 1);
+  check('different hours', comparison.differentShiftCount == 1);
+  check('only A works', comparison.leftOnlyCount == 0);
+  check('only B works', comparison.rightOnlyCount == 1);
+  check('missing days ignored', comparison.missingCount == 26);
+  check('matches total', comparison.matchesCount == 3);
+  check('differing total', comparison.differenceCount == 2);
+  check('scheduled hours', comparison.leftHours == 26 && comparison.rightHours == 35);
+  check('hours delta', comparison.hoursDifference == -9);
+  check(
+    'status classification',
+    EmployeeComparison.statusFor(
+          DayShift.parse(1, 'Day Off'),
+          DayShift.parse(1, 'TRN'),
+        ) ==
+        ComparisonStatus.rightWorksLeftOff,
+  );
 
   stdout.writeln('');
   if (_failures == 0) {

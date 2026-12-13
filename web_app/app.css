@@ -895,6 +895,261 @@ button {
   fill: currentColor;
 }
 
+/* ---------- employee comparison ---------- */
+
+.compare-launch {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: -4px;
+}
+
+.compare-launch .btn.text {
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.compare-launch svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.compare-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.compare-person {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "role avatar"
+    "name name"
+    "meta meta";
+  gap: 3px 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.compare-person .avatar {
+  grid-area: avatar;
+  justify-self: start;
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.compare-person .role,
+.compare-detail .role {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface-variant);
+  border: 1px solid var(--outline);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.compare-person .role {
+  grid-area: role;
+}
+
+.compare-person b {
+  grid-area: name;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-person small {
+  grid-area: meta;
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-head .icon-btn.swap {
+  width: 36px;
+  height: 36px;
+}
+
+.compare-head .icon-btn.swap svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--primary);
+}
+
+.compare-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.compare-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 10px;
+}
+
+.filter-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-chip[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.compare-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 22px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.compare-row.empty {
+  background: var(--surface-variant);
+}
+
+.compare-row.today {
+  border-color: var(--primary);
+  border-width: 2px;
+  padding: 5px 7px;
+}
+
+.compare-row .date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.compare-row .date strong {
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+.compare-row .date small {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.shift-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 3px 4px;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  background: var(--shift-work);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.shift-pill.off {
+  background: var(--shift-off);
+}
+
+.shift-pill.standby {
+  background: var(--shift-standby);
+}
+
+.shift-pill.other {
+  background: var(--shift-other);
+}
+
+.shift-pill.missing {
+  background: var(--surface-variant);
+  color: var(--muted);
+}
+
+.compare-row .match {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.compare-row .match svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.compare-row .match.yes {
+  color: #2e7d32;
+}
+
+.compare-row .match.no,
+.compare-row .match.none {
+  color: var(--muted);
+}
+
+.compare-row .match.none {
+  font-size: 12px;
+}
+
+.compare-detail {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--outline);
+}
+
+.compare-detail .who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.compare-detail .who b {
+  font-size: 14.5px;
+}
+
+.compare-detail .who small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.notice.match {
+  background: #e8f5e9;
+  border-color: #a5d6a7;
+}
+
 /* ---------- drag & drop ---------- */
 
 .drop-overlay {

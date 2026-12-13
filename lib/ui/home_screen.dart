@@ -5,9 +5,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/employee.dart';
+import '../models/employee_comparison.dart';
+import '../models/roster.dart';
 import '../state/roster_controller.dart';
 import '../theme/app_theme.dart';
 import 'widgets/day_detail_sheet.dart';
+import 'widgets/employee_comparison_view.dart';
 import 'widgets/employee_selector.dart';
 import 'widgets/month_grid.dart';
 import 'widgets/month_list.dart';
@@ -35,10 +39,21 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final controller = _controller;
         final roster = controller.roster;
+        final compare = controller.compareEmployee;
         return Scaffold(
           appBar: AppBar(
             title: const Text('Shift Calendar'),
             actions: [
+              if (roster != null && roster.employees.length > 1)
+                IconButton(
+                  tooltip: compare == null
+                      ? 'Compare two employees'
+                      : 'Exit comparison',
+                  onPressed: controller.toggleCompare,
+                  icon: Icon(
+                    compare == null ? Icons.compare_arrows : Icons.close,
+                  ),
+                ),
               IconButton(
                 tooltip: 'Import another roster PDF',
                 onPressed: controller.isImporting
@@ -79,6 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final roster = controller.roster;
     final employee = controller.selectedEmployee;
+    final compare = controller.compareEmployee;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
@@ -103,70 +119,161 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           EmployeeSelector(
             key: ValueKey(
-              '${roster.fileName}-${roster.importedAt}-${employee.payrollNo}',
+              'select-${roster.fileName}-${roster.importedAt}-'
+              '${employee.payrollNo}-${compare?.payrollNo}',
             ),
             employees: roster.sortedEmployees,
             selectedPayrollNo: employee.payrollNo,
+            excludedPayrollNo: compare?.payrollNo,
             onSelected: controller.selectEmployee,
           ),
           const SizedBox(height: 12),
-          EmployeeSummaryCard(employee: employee, roster: roster),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Daily shifts',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: Icon(Icons.grid_view_outlined),
-                    tooltip: 'Calendar grid',
-                  ),
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: Icon(Icons.view_list_outlined),
-                    tooltip: 'List',
-                  ),
-                ],
-                selected: {_gridView},
-                onSelectionChanged: (selection) =>
-                    setState(() => _gridView = selection.first),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const ShiftLegend(),
-          const SizedBox(height: 12),
-          if (_gridView)
-            MonthGrid(
-              roster: roster,
-              employee: employee,
-              onDaySelected: (shift) => showDayDetails(
-                context,
-                roster: roster,
-                employee: employee,
-                shift: shift,
-              ),
-            )
+          if (compare == null)
+            _buildSingleEmployeeSection(context, roster, employee, controller)
           else
-            MonthList(
-              roster: roster,
-              employee: employee,
-              onDaySelected: (shift) => showDayDetails(
-                context,
-                roster: roster,
-                employee: employee,
-                shift: shift,
-              ),
+            _buildComparisonSection(
+              context,
+              roster,
+              employee,
+              compare,
+              controller,
             ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildSingleEmployeeSection(
+    BuildContext context,
+    Roster roster,
+    Employee employee,
+    RosterController controller,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (controller.canCompare)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: controller.toggleCompare,
+              icon: const Icon(Icons.compare_arrows, size: 18),
+              label: const Text('Compare with another employee'),
+            ),
+          ),
+        const SizedBox(height: 4),
+        EmployeeSummaryCard(employee: employee, roster: roster),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Daily shifts',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.grid_view_outlined),
+                  tooltip: 'Calendar grid',
+                ),
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: Icon(Icons.view_list_outlined),
+                  tooltip: 'List',
+                ),
+              ],
+              selected: {_gridView},
+              onSelectionChanged: (selection) =>
+                  setState(() => _gridView = selection.first),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        const ShiftLegend(),
+        const SizedBox(height: 12),
+        if (_gridView)
+          MonthGrid(
+            roster: roster,
+            employee: employee,
+            onDaySelected: (shift) => showDayDetails(
+              context,
+              roster: roster,
+              employee: employee,
+              shift: shift,
+            ),
+          )
+        else
+          MonthList(
+            roster: roster,
+            employee: employee,
+            onDaySelected: (shift) => showDayDetails(
+              context,
+              roster: roster,
+              employee: employee,
+              shift: shift,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildComparisonSection(
+    BuildContext context,
+    Roster roster,
+    Employee employee,
+    Employee compare,
+    RosterController controller,
+  ) {
+    final comparison = EmployeeComparison.build(
+      roster: roster,
+      left: employee,
+      right: compare,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EmployeeSelector(
+          key: ValueKey(
+            'compare-${roster.fileName}-${roster.importedAt}-'
+            '${employee.payrollNo}-${compare.payrollNo}',
+          ),
+          label: 'Compare with',
+          employees: roster.sortedEmployees,
+          selectedPayrollNo: compare.payrollNo,
+          excludedPayrollNo: employee.payrollNo,
+          onSelected: controller.selectCompareEmployee,
+        ),
+        const SizedBox(height: 12),
+        EmployeeComparisonSummaryCard(
+          comparison: comparison,
+          onSwap: controller.swapComparison,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Side-by-side',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        const ShiftLegend(),
+        const SizedBox(height: 12),
+        EmployeeComparisonView(
+          comparison: comparison,
+          onDaySelected: (entry) => showComparisonDayDetails(
+            context,
+            roster: roster,
+            left: employee,
+            right: compare,
+            day: entry.day,
+          ),
+        ),
       ],
     );
   }

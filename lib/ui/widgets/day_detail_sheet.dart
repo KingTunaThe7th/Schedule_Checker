@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/day_shift.dart';
 import '../../models/employee.dart';
+import '../../models/employee_comparison.dart';
 import '../../models/roster.dart';
 import '../../models/shift_kind.dart';
 import '../../theme/app_theme.dart';
@@ -126,6 +127,233 @@ class _DayDetailsSheet extends StatelessWidget {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Detail sheet for one day of the comparison, showing both employees' cells.
+Future<void> showComparisonDayDetails(
+  BuildContext context, {
+  required Roster roster,
+  required Employee left,
+  required Employee right,
+  required int day,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => _ComparisonDaySheet(
+      roster: roster,
+      left: left,
+      right: right,
+      day: day,
+    ),
+  );
+}
+
+class _ComparisonDaySheet extends StatelessWidget {
+  const _ComparisonDaySheet({
+    required this.roster,
+    required this.left,
+    required this.right,
+    required this.day,
+  });
+
+  final Roster roster;
+  final Employee left;
+  final Employee right;
+  final int day;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final date = roster.dateFor(day);
+    final status = EmployeeComparison.statusFor(
+      left.shifts[day],
+      right.shifts[day],
+    );
+    final matches =
+        status == ComparisonStatus.sameShift ||
+        status == ComparisonStatus.bothOff;
+
+    final notice = switch (status) {
+      ComparisonStatus.sameShift => 'Identical shift',
+      ComparisonStatus.bothOff => 'Both employees are off',
+      ComparisonStatus.differentShift => 'Different shifts',
+      ComparisonStatus.leftWorksRightOff =>
+        'Only ${left.displayName} has a shift',
+      ComparisonStatus.rightWorksLeftOff =>
+        'Only ${right.displayName} has a shift',
+      ComparisonStatus.bothMissing => 'No shift for either employee',
+    };
+
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$day',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${weekdayLong[date.weekday - 1]}, $day '
+                        '${monthNames[roster.month - 1]} ${roster.year}',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'A · B comparison',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: ShiftPalette.mutedForeground,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            _ComparisonPersonDetail(
+              role: 'A',
+              employee: left,
+              shift: left.shifts[day],
+            ),
+            const SizedBox(height: 12),
+            _ComparisonPersonDetail(
+              role: 'B',
+              employee: right,
+              shift: right.shifts[day],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: matches ? const Color(0xFFE8F5E9) : ShiftPalette.other,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: ShiftPalette.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    matches ? Icons.check_circle_outline : Icons.swap_horiz,
+                    size: 18,
+                    color: matches
+                        ? const Color(0xFF2E7D32)
+                        : ShiftPalette.foreground,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      notice,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: ShiftPalette.foreground,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ComparisonPersonDetail extends StatelessWidget {
+  const _ComparisonPersonDetail({
+    required this.role,
+    required this.employee,
+    required this.shift,
+  });
+
+  final String role;
+  final Employee employee;
+  final DayShift? shift;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final current = shift;
+    final tint = current == null
+        ? theme.colorScheme.surfaceContainerHighest
+        : ShiftPalette.background(current.kind);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      decoration: BoxDecoration(
+        color: tint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: ShiftPalette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 13,
+                backgroundColor: theme.colorScheme.surface,
+                child: Text(
+                  role,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  employee.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: ShiftPalette.foreground,
+                  ),
+                ),
+              ),
+              Text(
+                '#${employee.payrollNo}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: ShiftPalette.foreground,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _DetailRow(label: 'Shift code', value: current?.raw ?? 'No shift'),
+          if (current != null && current.hasRange) ...[
+            _DetailRow(label: 'Time', value: current.timeLabel),
+            _DetailRow(label: 'Duration', value: current.durationLabel),
+          ],
+          if (current != null)
+            _DetailRow(label: 'Category', value: current.kind.label),
         ],
       ),
     );

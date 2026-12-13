@@ -2,7 +2,7 @@
 
 Flutter (Material 3) app that reads monthly employee work-schedule PDFs **on the
 device**, stores the parsed roster locally, and shows one employee's shift
-calendar month by month.
+calendar month by month — or puts two employees **side by side** for comparison.
 
 ## What it does
 
@@ -15,6 +15,8 @@ calendar month by month.
 4. **Search** — a searchable employee sheet filters staff live by **name**,
    **employee no.** (`No.` column) or **payroll no.**
 5. **View** — calendar grid or list of every day of the month, colour coded.
+6. **Compare** — pick a second employee and see both schedules day by day, with
+   identical shifts, shared days off and differences called out.
 
 ### Colour rules
 
@@ -27,6 +29,36 @@ calendar month by month.
 
 Every colour is paired with a text label and a legend, so nothing relies on
 colour alone.
+
+## Compare two employees
+
+The compare button (app bar or the *Compare with another employee* link) adds a
+second employee picker next to the normal one. The second picker hides the
+employee already shown as **A**, so the same person can never appear twice.
+
+Each day of the roster month is rendered as one row:
+
+| Day | A | | B |
+| --- | --- | --- | --- |
+| 1 Tue | `07:30` `16:00` | ✕ | `Day off` |
+| 2 Wed | `Day off` | ✓ | `Day off` |
+| 3 Thu | `22:00` `07:00` | ✓ | `22:00` `07:00` |
+
+- **✓ identical** = both off, or the same category **and** the same start/end
+  (`22:00-07:00` vs `22:00-06:30` counts as different).
+- **✕ different** = different hours, a different category, or only one of the
+  two scheduled that day.
+- Filter chips switch between **All / Matches / Differences**; a missing cell
+  for both employees is ignored rather than reported as a difference.
+- The summary card shows identical days, shared days off, differing days, how
+  many days only A or only B works, plus the scheduled-hours difference. Swap
+  (⇄) flips A and B.
+- Tapping a row opens a detail sheet with both shifts (code, time, duration,
+  category).
+
+The second selection is persisted with the roster (`comparePayrollNo` in the
+Hive box; `shiftCalendar.comparePayrollNo.v1` in the web build) and revalidated
+when a new PDF is imported.
 
 ## The PDF layout the parser expects
 
@@ -60,7 +92,8 @@ Parsing strategy (validated against the real file):
 lib/
 ├── main.dart                     # pdfrx + Hive init, controller wiring
 ├── app.dart                      # MaterialApp
-├── models/                       # Roster, Employee, DayShift, ShiftKind
+├── models/                       # Roster, Employee, DayShift, ShiftKind,
+│                                 #   EmployeeComparison (pure comparison rules)
 ├── parsing/
 │   ├── text_chunk.dart           # positioned text (no pdfrx types)
 │   ├── roster_parser.dart        # pure-Dart layout parser
@@ -117,6 +150,10 @@ it ever gets stranded. The hint line is hidden on touch-only devices
 
 ### How the web build reuses the app's logic
 
+The compare view is mirrored in `web_app/app.js` (same match rules, same
+`--shift-*` palette, same `All / Matches / Differences` filters) and verified by
+`node tool/verify_web_comparison.js`.
+
 `tools/web_entry.dart` exposes `window.parseRoster(pagesJson, fileName)` and is
 compiled with `dart compile js`. It imports the **same** `lib/parsing` +
 `lib/models` sources the Android app uses, so the layout algorithm, the
@@ -148,10 +185,16 @@ hidden by `@media (hover: none)` on touch-only devices.
 ```bash
 flutter analyze                     # 0 issues
 dart run tool/verify_parser.dart    # parses the real PDF geometry -> 44 x 31
-dart run tool/verify_models.dart    # classification, durations, JSON round trip
+dart run tool/verify_models.dart    # classification, durations, JSON, comparison
+node tool/verify_web_comparison.js  # web compare UI in a headless VM
 python3 tools/build_single_file.py  # rebuild the single-file web app
 flutter test                        # unit + widget tests
 ```
+
+`tool/verify_web_comparison.js` loads `web_app/app.js` in a Node VM with a
+stubbed DOM/localStorage, restores a two-employee roster and drives the compare
+toggle, filter chips, day sheet and swap — useful because the web UI is a
+separate implementation from the Flutter widgets.
 
 `tool/verify_*.dart` need no native toolchain, so they also work on machines
 without clang/NDK. `flutter test` builds native asset hooks, which on Linux
