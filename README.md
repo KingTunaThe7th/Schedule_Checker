@@ -168,11 +168,24 @@ The web app is built from the same `web_app/` sources as two artefacts:
 python3 tools/build_single_file.py            # rebuild both (needs `dart` on PATH)
 ```
 
+**Permanent hosting:** the public repo deploys the PWA to GitHub Pages from
+`.github/workflows/pages.yml` on every push to `master`:
+
+**https://kingtunathe7th.github.io/Schedule_Checker/**
+
+No PC or local server needs to stay running. Load the URL once on the device
+(the PWA requests persistent browser storage and shows **Available offline** in
+the sidebar once the service worker has cached the app shell). After that the
+Home Screen app launches from the device cache and keeps working with the host
+unreachable. Updates are picked up automatically on a later online launch, and
+the cache version changes with every build.
+
 Ways to run it:
 
 | How | Command | Notes |
 | --- | --- | --- |
-| Deploy PWA | upload `dist/web/` to any HTTPS static host | installable, offline, notifications where supported |
+| Deploy PWA | automatic: push to `master` (or run the Pages workflow manually) | live at `https://kingtunathe7th.github.io/Schedule_Checker/` |
+| Custom host | upload `dist/web/` to any HTTPS static host | installable, offline, notifications where supported |
 | Serve PWA locally | `python3 -m http.server 8080 --directory dist/web` → `http://localhost:8080/` | service worker + offline cache work on `localhost` |
 | Phone on same Wi-Fi | `python3 -m http.server 8080 --bind 0.0.0.0 --directory dist/web` | app works over HTTP; PWA install/service worker need HTTPS (or `localhost`) |
 | Open single file | double-click `dist/shift-calendar.html` | works offline; `localStorage` may be blocked on `file://` (falls back to in-memory) |
@@ -182,11 +195,17 @@ below 840 px the side panel becomes a drawer, at ≥ 840 px it stays visible.
 The PWA ships safe-area handling, 44 px touch targets, 16 px inputs (no iOS
 Safari zoom), a proper `apple-touch-icon`, full-screen standalone display, a web
 app manifest with maskable icons, and a service worker that precaches the app
-for offline use.
+shell (bypassing the HTTP cache on install so updates are never stale) for
+offline use. It asks the browser for persistent storage and shows **Saving
+offline copy… → Available offline** in the sidebar when the cache is ready.
 
-**iPhone / iPad one-tap use:** open the deployed HTTPS URL in Safari, tap
+**iPhone / iPad one-tap use:** open
+`https://kingtunathe7th.github.io/Schedule_Checker/` in Safari, tap
 **Share → Add to Home Screen** once (iOS does not allow a website to install
-itself with one tap), then launch the new Home Screen icon with a single tap.
+itself with one tap) and open the new Home Screen icon once online so the
+offline cache finishes saving. From then on launch it with a single tap — no
+computer or local server is involved. To launch straight into Bus Time, open
+`?section=bus` before adding it to the Home Screen.
 It opens full-screen as a standalone app with the sidebar, Bus Time, offline
 cache and a one-tap URL shortcut (`?section=bus` opens Bus Time directly; add
 the Home Screen icon from that URL to launch straight into Bus Time). Safari on

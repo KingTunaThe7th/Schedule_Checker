@@ -17,7 +17,13 @@ self.addEventListener('install', function (event) {
     caches
       .open(CACHE_NAME)
       .then(function (cache) {
-        return cache.addAll(CORE_ASSETS);
+        // Bypass the HTTP cache so a new cache version never precaches a
+        // stale index.html from a previous deployment.
+        return cache.addAll(
+          CORE_ASSETS.map(function (asset) {
+            return new Request(asset, { cache: 'reload' });
+          })
+        );
       })
       .then(function () {
         return self.skipWaiting();

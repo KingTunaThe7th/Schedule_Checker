@@ -72,7 +72,9 @@
       'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2ZM9 6a3 3 0 0 1 6 0v2H9V6Zm3 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z',
     install: 'M19 9h-4V3H9v6H5l7 7 7-7ZM5 18v2h14v-2H5Z',
     share:
-      'M16 5l-1.42 1.42-1.59-1.59V16h-2V4.83L9.42 6.42 8 5l4-4 4 4Zm4 6h-2v7H6v-7H4v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7Z'
+      'M16 5l-1.42 1.42-1.59-1.59V16h-2V4.83L9.42 6.42 8 5l4-4 4 4Zm4 6h-2v7H6v-7H4v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7Z',
+    offline:
+      'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96ZM10 17l-3.5-3.5 1.41-1.41L10 14.17l5.09-5.08L16.5 10.5 10 17Z'
   };
 
   function icon(name, cls) {
@@ -156,7 +158,9 @@
     alarmBusy: {},
     toast: null,
     focusNav: false,
-    installPrompt: null
+    installPrompt: null,
+    // '' (not applicable) | 'saving' | 'ready' | 'unavailable'
+    offlineStatus: ''
   };
 
   var SHUTTLE = null;
@@ -633,23 +637,104 @@
     render();
   }
 
+  function requestPersistentStorage() {
+    try {
+      if (
+        window.navigator &&
+        window.navigator.storage &&
+        typeof window.navigator.storage.persist === 'function'
+      ) {
+        var result = window.navigator.storage.persist();
+        if (result && typeof result.catch === 'function') {
+          result.catch(function () {
+            /* best effort: iOS may decline persistent storage */
+          });
+        }
+        return result;
+      }
+    } catch (e) {
+      /* storage persistence is best effort */
+    }
+    return null;
+  }
+
+  function waitForOfflineControl() {
+    var sw = window.navigator && window.navigator.serviceWorker;
+    if (!sw) return Promise.resolve();
+    if (sw.controller) return Promise.resolve();
+    if (typeof sw.addEventListener !== 'function') return Promise.resolve();
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (typeof sw.removeEventListener === 'function') {
+          sw.removeEventListener('controllerchange', finish);
+        }
+        resolve();
+      }
+      // The first install calls clients.claim(), which fires controllerchange.
+      // Wait for it so "Available offline" is only shown once this page is
+      // actually controlled by the cache.
+      var timer = setTimeout(finish, 4000);
+      sw.addEventListener('controllerchange', finish);
+    });
+  }
+
+  function offlineStatusHtml() {
+    if (state.offlineStatus === 'ready') {
+      return (
+        '<div class="side-offline ready" role="status">' +
+        icon('offline') + '<span>Available offline</span></div>'
+      );
+    }
+    if (state.offlineStatus === 'saving') {
+      return (
+        '<div class="side-offline" role="status">' +
+        icon('offline') + '<span>Saving offline copy…</span></div>'
+      );
+    }
+    return '';
+  }
+
   function registerServiceWorker() {
     if (!window.__SHIFT_CALENDAR_PWA__) return;
-    if (!window.navigator || !('serviceWorker' in window.navigator)) return;
+    requestPersistentStorage();
+    if (!window.navigator || !('serviceWorker' in window.navigator)) {
+      state.offlineStatus = 'unavailable';
+      return;
+    }
     var location = window.location;
     if (
       !location ||
       (location.protocol !== 'https:' && location.protocol !== 'http:')
     ) {
+      state.offlineStatus = 'unavailable';
       return;
     }
-    window.navigator.serviceWorker
-      .register('./sw.js')
-      .then(function (registration) {
-        swRegistration = registration;
+    state.offlineStatus = 'saving';
+    render();
+    var ready = window.navigator.serviceWorker.register('./sw.js');
+    var active = ready.then(function (registration) {
+      swRegistration = registration;
+      // `ready` resolves once the worker is active and the app shell is
+      // precached, so the Home Screen app can then launch without a host.
+      if (window.navigator.serviceWorker.ready) {
+        return window.navigator.serviceWorker.ready;
+      }
+      return registration;
+    });
+    active
+      .then(waitForOfflineControl)
+      .then(function () {
+        state.offlineStatus = 'ready';
+        render();
       })
       .catch(function () {
         /* offline cache unavailable; app still works online */
+        state.offlineStatus = 'unavailable';
+        render();
       });
   }
 
@@ -1100,6 +1185,7 @@
       '</nav>' +
       '<div class="side-foot">' +
       installButton +
+      offlineStatusHtml() +
       '<div class="side-privacy">' + icon('lock') +
       '<span>Data stays on this device</span></div>' +
       '</div></aside>'

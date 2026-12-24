@@ -1418,7 +1418,8 @@ body.nav-open {
   fill: currentColor;
 }
 
-.side-privacy {
+.side-privacy,
+.side-offline {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1426,11 +1427,21 @@ body.nav-open {
   color: var(--muted);
 }
 
-.side-privacy svg {
+.side-privacy svg,
+.side-offline svg {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
   fill: currentColor;
+}
+
+.side-offline {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.side-offline.ready {
+  color: #1b6e3c;
 }
 
 /* ---------- iOS Safari Home Screen tip ---------- */

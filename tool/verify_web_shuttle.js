@@ -116,21 +116,42 @@ function makeHarness(options = {}) {
     };
   }
 
+  var persisted = 0;
   var navigator = undefined;
-  if (options.ios) {
+  if (options.ios || options.offline) {
     navigator = {
       userAgent:
         options.ios === 'chrome'
           ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1'
-          : 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+          : options.ios
+            ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+            : 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
       standalone: !!options.standalone,
-      maxTouchPoints: 5
+      maxTouchPoints: options.ios ? 5 : 0
     };
+    if (options.offline) {
+      navigator.storage = {
+        persist() {
+          persisted += 1;
+          return Promise.resolve(true);
+        }
+      };
+      navigator.serviceWorker = {
+        controller: {},
+        register() {
+          return options.offline === 'fail'
+            ? Promise.reject(new Error('offline cache unavailable'))
+            : Promise.resolve({ scope: 'https://example.test/' });
+        },
+        ready: Promise.resolve({ scope: 'https://example.test/' })
+      };
+    }
   }
   const window = {
     location: { search: options.search || '', protocol: 'https:', href: 'https://example.test/' },
     Notification: options.notifications === false ? undefined : FakeNotification,
     navigator,
+    __SHIFT_CALENDAR_PWA__: !!options.pwa,
     addEventListener(type, fn) {
       listeners.window[type] = fn;
     },
@@ -183,7 +204,18 @@ function makeHarness(options = {}) {
     });
   }
 
-  return { root, storage, notifications, bodyClasses, listeners, click, FakeNotification };
+  return {
+    root,
+    storage,
+    notifications,
+    bodyClasses,
+    listeners,
+    click,
+    FakeNotification,
+    get persisted() {
+      return persisted;
+    }
+  };
 }
 
 const wait = () => new Promise((resolve) => setImmediate(resolve));
@@ -331,6 +363,31 @@ function count(html, needle) {
   check(
     'non-Safari iOS browsers do not show the Safari tip',
     !iosChrome.root.innerHTML.includes('Use it in one tap from your Home Screen')
+  );
+
+  // Deployed PWA: asks for persistent storage and reports when the offline
+  // copy has finished saving.
+  const pwa = makeHarness({ pwa: true, offline: true });
+  check(
+    'PWA shows that the offline copy is being saved',
+    pwa.root.innerHTML.includes('Saving offline copy')
+  );
+  await wait();
+  await wait();
+  check(
+    'PWA becomes available offline after the service worker is ready',
+    pwa.root.innerHTML.includes('Available offline') &&
+      !pwa.root.innerHTML.includes('Saving offline copy')
+  );
+  check('PWA requests persistent browser storage', pwa.persisted === 1);
+  const pwaFailed = makeHarness({ pwa: true, offline: 'fail' });
+  await wait();
+  await wait();
+  check(
+    'failed offline caching hides the status without breaking the app',
+    !pwaFailed.root.innerHTML.includes('Saving offline copy') &&
+      !pwaFailed.root.innerHTML.includes('Available offline') &&
+      pwaFailed.root.innerHTML.includes('Company shuttle schedule')
   );
 
   if (failures) {
