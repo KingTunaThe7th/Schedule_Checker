@@ -62,7 +62,15 @@
     swap:
       'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3ZM21 9l-3.99-4v3H10v2h7.01v3L21 9Z',
     note:
-      'M17 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 18H5V9h14v12Zm-2-9H7v2h8v-2Zm0 4H7v2h8v-2Z'
+      'M17 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 18H5V9h14v12Zm-2-9H7v2h8v-2Zm0 4H7v2h8v-2Z',
+    menu: 'M3 6h18v2H3V6Zm0 5h18v2H3v-2Zm0 5h18v2H3v-2Z',
+    bus:
+      'M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4S4 2.5 4 6v10Zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3ZM6 11V6h12v5H6Z',
+    alarm:
+      'M22 5.72 17.6 2.2l-1.2 1.6L20.8 7.32 22 5.72ZM7.6 3.8 6.4 2.2 2 5.72l1.2 1.6L7.6 3.8ZM12 4a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 16a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm1-12h-2v5l4.25 2.52.75-1.23-3-1.79V8Z',
+    lock:
+      'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2ZM9 6a3 3 0 0 1 6 0v2H9V6Zm3 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z',
+    install: 'M19 9h-4V3H9v6H5l7 7 7-7ZM5 18v2h14v-2H5Z'
   };
 
   function icon(name, cls) {
@@ -98,6 +106,12 @@
   var STORAGE_ROSTER = 'shiftCalendar.roster.v1';
   var STORAGE_SELECTION = 'shiftCalendar.selectedPayrollNo.v1';
   var STORAGE_COMPARE = 'shiftCalendar.comparePayrollNo.v1';
+  var STORAGE_SECTION = 'shiftCalendar.section.v1';
+  var STORAGE_BUS_ROUTE = 'shiftCalendar.busRoute.v1';
+  var STORAGE_ALARMS = 'shiftCalendar.busAlarms.v1';
+
+  // Asia/Phnom_Penh is UTC+7 all year (no daylight saving time).
+  var SHUTTLE_TZ_OFFSET_MS = 7 * 60 * 60 * 1000;
 
   function store(key, value) {
     try {
@@ -130,8 +144,476 @@
     // { type: 'search', target } | { type: 'detail', day }
     // | { type: 'compare-detail', day }
     sheet: null,
-    lastFile: null
+    lastFile: null,
+    page: 'calendar',
+    drawerOpen: false,
+    busRoute: 'pnhToKti',
+    // tripId -> next alarm instant (UTC milliseconds)
+    alarms: {},
+    alarmBusy: {},
+    toast: null,
+    focusNav: false,
+    installPrompt: null
   };
+
+  var SHUTTLE = null;
+  var TRIP_BY_ID = {};
+  var alarmTimers = {};
+  var toastTimer = null;
+  var midnightTimer = null;
+  var swRegistration = null;
+
+  // -------------------------------------------------------- shuttle data ----
+
+  function loadShuttleSchedule() {
+    try {
+      if (typeof window.shuttleScheduleJson === 'function') {
+        var parsed = JSON.parse(window.shuttleScheduleJson());
+        if (parsed && parsed.routes && parsed.routes.length) return parsed;
+      }
+    } catch (e) {
+      /* schedule stays unavailable */
+    }
+    return null;
+  }
+
+  function indexShuttle() {
+    TRIP_BY_ID = {};
+    if (!SHUTTLE) return;
+    for (var r = 0; r < SHUTTLE.routes.length; r++) {
+      var trips = SHUTTLE.routes[r].trips || [];
+      for (var t = 0; t < trips.length; t++) {
+        TRIP_BY_ID[trips[t].id] = trips[t];
+      }
+    }
+  }
+
+  function routeById(id) {
+    if (!SHUTTLE) return null;
+    for (var i = 0; i < SHUTTLE.routes.length; i++) {
+      if (SHUTTLE.routes[i].id === id) return SHUTTLE.routes[i];
+    }
+    return null;
+  }
+
+  function tripById(id) {
+    return Object.prototype.hasOwnProperty.call(TRIP_BY_ID, id)
+      ? TRIP_BY_ID[id]
+      : null;
+  }
+
+  function activeAlarmCount() {
+    var count = 0;
+    for (var id in state.alarms) {
+      if (Object.prototype.hasOwnProperty.call(state.alarms, id)) count++;
+    }
+    return count;
+  }
+
+  function initialSection() {
+    try {
+      var query = (window.location && window.location.search) || '';
+      if (query) {
+        var match = /[?&]section=(calendar|bus)(?:&|$)/.exec(query);
+        if (match) return match[1];
+      }
+    } catch (e) {
+      /* fall through to stored preference */
+    }
+    return restoreKey(STORAGE_SECTION) === 'bus' ? 'bus' : 'calendar';
+  }
+
+  function initialBusRoute() {
+    var stored = restoreKey(STORAGE_BUS_ROUTE);
+    if (stored && (stored === 'pnhToKti' || stored === 'ktiToPnh')) {
+      return stored;
+    }
+    return 'pnhToKti';
+  }
+
+  function phnomPenhParts(ms) {
+    var local = new Date(ms + SHUTTLE_TZ_OFFSET_MS);
+    return {
+      year: local.getUTCFullYear(),
+      month: local.getUTCMonth() + 1,
+      day: local.getUTCDate(),
+      hour: local.getUTCHours(),
+      minute: local.getUTCMinutes()
+    };
+  }
+
+  function phnomPenhUtcMs(year, month, day, hour, minute) {
+    return Date.UTC(year, month - 1, day, hour, minute, 0, 0) - SHUTTLE_TZ_OFFSET_MS;
+  }
+
+  // Same rule as nextAlarmOccurrence() in lib/models/shuttle_schedule.dart:
+  // later today if the alarm time is still ahead, otherwise tomorrow.
+  function nextAlarmOccurrence(trip, nowMs) {
+    if (!trip || trip.alarmMinutes == null) return null;
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var parts = phnomPenhParts(now);
+    var hour = Math.floor(trip.alarmMinutes / 60) % 24;
+    var minute = ((trip.alarmMinutes % 60) + 60) % 60;
+    var candidate = phnomPenhUtcMs(
+      parts.year,
+      parts.month,
+      parts.day,
+      hour,
+      minute
+    );
+    if (candidate <= now) {
+      candidate = phnomPenhUtcMs(
+        parts.year,
+        parts.month,
+        parts.day + 1,
+        hour,
+        minute
+      );
+    }
+    return candidate;
+  }
+
+  function nextRunLabel(tripId) {
+    var at = state.alarms[tripId];
+    if (!at) return null;
+    var today = phnomPenhParts(Date.now());
+    var date = phnomPenhParts(at);
+    var todayKey = today.year * 10000 + today.month * 100 + today.day;
+    var dateKey = date.year * 10000 + date.month * 100 + date.day;
+    var tomorrow = new Date(
+      Date.UTC(today.year, today.month - 1, today.day + 1)
+    );
+    var tomorrowKey =
+      tomorrow.getUTCFullYear() * 10000 +
+      (tomorrow.getUTCMonth() + 1) * 100 +
+      tomorrow.getUTCDate();
+    var dayLabel =
+      dateKey === todayKey ? 'Today'
+      : dateKey === tomorrowKey ? 'Tomorrow'
+      : pad2(date.day) + '/' + pad2(date.month);
+    return dayLabel + ', ' + pad2(date.hour) + ':' + pad2(date.minute);
+  }
+
+  // ---------------------------------------------------------- web alarms ----
+
+  function notificationsSupported() {
+    return !!(window.Notification);
+  }
+
+  function notificationPermission() {
+    if (!notificationsSupported()) return 'unsupported';
+    return window.Notification.permission || 'default';
+  }
+
+  function requestNotificationPermission() {
+    return new Promise(function (resolve) {
+      if (!notificationsSupported()) {
+        resolve('unsupported');
+        return;
+      }
+      var api = window.Notification;
+      if (api.permission === 'granted') {
+        resolve('granted');
+        return;
+      }
+      if (api.permission === 'denied') {
+        resolve('denied');
+        return;
+      }
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value || api.permission || 'denied');
+      }
+      try {
+        var result = api.requestPermission(finish);
+        if (result && typeof result.then === 'function') {
+          result.then(finish, function () {
+            finish(api.permission || 'denied');
+          });
+        }
+      } catch (e) {
+        finish(api.permission || 'denied');
+      }
+    });
+  }
+
+  function appIconUrl() {
+    try {
+      if (!document.querySelector) return null;
+      var link = document.querySelector('link[rel="icon"]');
+      return link && link.href ? link.href : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function showSystemNotification(trip) {
+    var title = 'Shuttle to KTI in 2 hours';
+    var body =
+      'Trip ' + trip.number + ' departs ' + trip.departureLabel +
+      ' · PNH → KTI';
+    var iconUrl = appIconUrl();
+    var options = {
+      body: body,
+      tag: 'shuttle-' + trip.id,
+      vibrate: [200, 100, 200],
+      data: { tripId: trip.id }
+    };
+    if (iconUrl) {
+      options.icon = iconUrl;
+      options.badge = iconUrl;
+    }
+
+    function legacyNotification() {
+      try {
+        var notification = new window.Notification(title, options);
+        notification.onclick = function () {
+          if (window.focus) window.focus();
+          notification.close();
+        };
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    if (swRegistration && typeof swRegistration.showNotification === 'function') {
+      return swRegistration
+        .showNotification(title, options)
+        .then(function () {
+          return true;
+        })
+        .catch(function () {
+          return legacyNotification();
+        });
+    }
+    return Promise.resolve(legacyNotification());
+  }
+
+  function persistAlarms() {
+    var payload = {};
+    var any = false;
+    for (var id in state.alarms) {
+      if (!Object.prototype.hasOwnProperty.call(state.alarms, id)) continue;
+      payload[id] = state.alarms[id];
+      any = true;
+    }
+    store(STORAGE_ALARMS, any ? JSON.stringify(payload) : null);
+  }
+
+  function restoreAlarms() {
+    state.alarms = {};
+    state.alarmBusy = {};
+    var raw = restoreKey(STORAGE_ALARMS);
+    if (!raw) return;
+    try {
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== 'object') return;
+      var now = Date.now();
+      var permission = notificationPermission();
+      for (var id in data) {
+        if (!Object.prototype.hasOwnProperty.call(data, id)) continue;
+        var trip = tripById(id);
+        var at = Number(data[id]);
+        if (!trip || trip.alarmMinutes == null) continue;
+        if (!isFinite(at) || at <= now) continue;
+        if (permission !== 'granted') continue;
+        state.alarms[id] = at;
+      }
+    } catch (e) {
+      store(STORAGE_ALARMS, null);
+    }
+  }
+
+  function clearAlarmTimer(tripId) {
+    if (alarmTimers[tripId] == null) return;
+    clearTimeout(alarmTimers[tripId]);
+    delete alarmTimers[tripId];
+  }
+
+  function clearAllAlarmTimers() {
+    for (var id in alarmTimers) {
+      if (Object.prototype.hasOwnProperty.call(alarmTimers, id)) {
+        clearTimeout(alarmTimers[id]);
+      }
+    }
+    alarmTimers = {};
+  }
+
+  function scheduleAlarmTimer(tripId) {
+    clearAlarmTimer(tripId);
+    var at = state.alarms[tripId];
+    if (!at) return;
+    var delay = Math.max(0, at - Date.now());
+    // Keep the timeout inside the browser's 32-bit delay limit. The next
+    // occurrence is always within 24 hours for current alarm times.
+    delay = Math.min(delay, 2147480000);
+    alarmTimers[tripId] = setTimeout(function () {
+      fireAlarm(tripId);
+    }, delay);
+  }
+
+  function scheduleAllAlarmTimers() {
+    for (var id in state.alarms) {
+      if (Object.prototype.hasOwnProperty.call(state.alarms, id)) {
+        scheduleAlarmTimer(id);
+      }
+    }
+  }
+
+  function fireAlarm(tripId) {
+    if (!Object.prototype.hasOwnProperty.call(state.alarms, tripId)) return;
+    delete state.alarms[tripId];
+    clearAlarmTimer(tripId);
+    persistAlarms();
+    var trip = tripById(tripId);
+    if (!trip) {
+      if (!state.sheet) render();
+      return;
+    }
+    showSystemNotification(trip).then(function (shown) {
+      if (!shown) {
+        showToast(
+          'Bus alarm: Trip ' + trip.number + ' departs ' +
+          trip.departureLabel + ' (2 hours from now).'
+        );
+      }
+    });
+    if (!state.sheet) render();
+  }
+
+  function reconcileAlarms() {
+    var due = [];
+    var now = Date.now();
+    for (var id in state.alarms) {
+      if (!Object.prototype.hasOwnProperty.call(state.alarms, id)) continue;
+      var at = Number(state.alarms[id]);
+      if (!isFinite(at) || at <= now) {
+        due.push(id);
+      } else if (alarmTimers[id] == null) {
+        scheduleAlarmTimer(id);
+      }
+    }
+    for (var i = 0; i < due.length; i++) fireAlarm(due[i]);
+  }
+
+  function scheduleMidnightRefresh() {
+    if (midnightTimer) clearTimeout(midnightTimer);
+    var now = Date.now();
+    var parts = phnomPenhParts(now);
+    var nextMidnight = phnomPenhUtcMs(
+      parts.year,
+      parts.month,
+      parts.day + 1,
+      0,
+      0
+    );
+    var delay = Math.max(1000, nextMidnight - now + 1000);
+    midnightTimer = setTimeout(function () {
+      scheduleMidnightRefresh();
+      reconcileAlarms();
+      if (!state.sheet) render();
+    }, delay);
+  }
+
+  function notificationErrorMessage(permission) {
+    if (permission === 'unsupported') {
+      return 'Alarms are not available in this browser.';
+    }
+    return 'Notifications are blocked. Allow notifications for this site, then try again.';
+  }
+
+  async function toggleAlarm(tripId, enabled) {
+    var trip = tripById(tripId);
+    if (!trip || trip.alarmMinutes == null) return;
+    if (state.alarmBusy[tripId]) return;
+    state.alarmBusy[tripId] = true;
+    render();
+    try {
+      if (!enabled) {
+        delete state.alarms[tripId];
+        clearAlarmTimer(tripId);
+        persistAlarms();
+        return;
+      }
+      var permission = await requestNotificationPermission();
+      if (permission !== 'granted') {
+        showToast(notificationErrorMessage(permission));
+        return;
+      }
+      var at = nextAlarmOccurrence(trip);
+      if (at == null) return;
+      state.alarms[tripId] = at;
+      persistAlarms();
+      scheduleAlarmTimer(tripId);
+    } finally {
+      delete state.alarmBusy[tripId];
+      render();
+    }
+  }
+
+  function toastHtml() {
+    if (!state.toast) return '';
+    return (
+      '<div class="toast" role="status" aria-live="polite">' +
+      esc(state.toast.message) + '</div>'
+    );
+  }
+
+  function showToast(message) {
+    state.toast = { message: message, id: Date.now() };
+    if (toastTimer) clearTimeout(toastTimer);
+    var id = state.toast.id;
+    toastTimer = setTimeout(function () {
+      if (!state.toast || state.toast.id !== id) return;
+      state.toast = null;
+      var el = document.querySelector
+        ? document.querySelector('.toast')
+        : null;
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }, 5200);
+    render();
+  }
+
+  function registerServiceWorker() {
+    if (!window.__SHIFT_CALENDAR_PWA__) return;
+    if (!window.navigator || !('serviceWorker' in window.navigator)) return;
+    var location = window.location;
+    if (
+      !location ||
+      (location.protocol !== 'https:' && location.protocol !== 'http:')
+    ) {
+      return;
+    }
+    window.navigator.serviceWorker
+      .register('./sw.js')
+      .then(function (registration) {
+        swRegistration = registration;
+      })
+      .catch(function () {
+        /* offline cache unavailable; app still works online */
+      });
+  }
+
+  function listenForServiceWorkerMessages() {
+    if (
+      !window.navigator ||
+      !window.navigator.serviceWorker ||
+      !window.navigator.serviceWorker.addEventListener
+    ) {
+      return;
+    }
+    window.navigator.serviceWorker.addEventListener('message', function (event) {
+      if (!event.data || event.data.type !== 'open-bus') return;
+      state.page = 'bus';
+      state.drawerOpen = false;
+      state.sheet = null;
+      store(STORAGE_SECTION, 'bus');
+      render();
+    });
+  }
 
   // ---------------------------------------------------------------- pdf ----
 
@@ -531,21 +1013,79 @@
 
   // ------------------------------------------------------------- render ----
 
+  function sidebar() {
+    var alarmCount = activeAlarmCount();
+    var installButton =
+      state.installPrompt
+        ? '<button class="side-install" data-action="install">' +
+          icon('install') + '<span>Install app</span></button>'
+        : '';
+    return (
+      '<aside class="sidebar" id="sidebar" aria-label="Navigation">' +
+      '<div class="brand">' +
+      '<div class="brand-icon">' + icon('calendar') + '</div>' +
+      '<div class="brand-text"><b>Schedule</b><span>Roster &amp; shuttle</span></div>' +
+      '</div>' +
+      '<div class="nav-heading">SECTIONS</div>' +
+      '<nav class="nav-list">' +
+      '<button class="nav-item' + (state.page === 'calendar' ? ' active' : '') +
+      '" data-action="section" data-section="calendar" aria-current="' +
+      (state.page === 'calendar' ? 'page' : 'false') + '">' +
+      icon('calendar') + '<span>Shift Calendar</span></button>' +
+      '<button class="nav-item' + (state.page === 'bus' ? ' active' : '') +
+      '" data-action="section" data-section="bus" aria-current="' +
+      (state.page === 'bus' ? 'page' : 'false') + '">' +
+      icon('bus') + '<span>Bus Time</span>' +
+      (alarmCount > 0
+        ? '<span class="nav-badge" aria-label="' + alarmCount +
+          ' alarms set">' + alarmCount + '</span>'
+        : '') +
+      '</button>' +
+      '</nav>' +
+      '<div class="side-foot">' +
+      installButton +
+      '<div class="side-privacy">' + icon('lock') +
+      '<span>Data stays on this device</span></div>' +
+      '</div></aside>'
+    );
+  }
+
   function render() {
     var root = document.getElementById('root');
     var html = '';
     if (state.busy) {
       html += '<div class="progress" role="progressbar" aria-label="Reading PDF"></div>';
     }
+    html += '<div class="shell' + (state.drawerOpen ? ' nav-open' : '') + '">';
+    html += sidebar();
+    if (state.drawerOpen) {
+      html += '<button class="nav-scrim" data-action="close-nav" aria-label="Close navigation"></button>';
+    }
+    html += '<div class="workspace">';
     html += appbar();
     html += '<main class="container">';
-    if (state.error) html += errorBanner();
-    html += state.roster ? rosterView() : emptyState();
-    html += '</main>';
+    if (state.page === 'bus') {
+      html += busView();
+    } else {
+      if (state.error) html += errorBanner();
+      html += state.roster ? rosterView() : emptyState();
+    }
+    html += '</main></div></div>';
     html += sheetHtml();
+    html += toastHtml();
     html += '<input id="file-input" type="file" accept="application/pdf" hidden>';
     root.innerHTML = html;
 
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('nav-open', !!state.drawerOpen);
+    }
+    if (state.focusNav) {
+      state.focusNav = false;
+      var activeNav = document.querySelector
+        ? document.querySelector('.nav-item.active')
+        : null;
+      if (activeNav && activeNav.focus) activeNav.focus();
+    }
     if (state.sheet && state.sheet.type === 'search') {
       refreshSearch();
       if (state.focusSearch) {
@@ -557,20 +1097,27 @@
   }
 
   function appbar() {
-    var comparing = !!compareEmployee();
-    var canCompare = !!(state.roster && state.roster.employees.length > 1);
-    return (
-      '<header class="appbar"><h1>Shift Calendar</h1>' +
-      (canCompare
-        ? '<button class="icon-btn" data-action="compare" aria-label="' +
+    var title = state.page === 'bus' ? 'Bus Time' : 'Shift Calendar';
+    var html =
+      '<header class="appbar">' +
+      '<button class="icon-btn menu-btn" data-action="open-nav" ' +
+      'aria-label="Open navigation menu">' + icon('menu') + '</button>' +
+      '<h1>' + title + '</h1>';
+    if (state.page === 'calendar') {
+      var comparing = !!compareEmployee();
+      var canCompare = !!(state.roster && state.roster.employees.length > 1);
+      if (canCompare) {
+        html +=
+          '<button class="icon-btn" data-action="compare" aria-label="' +
           (comparing ? 'Exit comparison' : 'Compare two employees') + '"' +
           (state.busy ? ' disabled' : '') + '>' +
-          icon(comparing ? 'close' : 'compare') + '</button>'
-        : '') +
-      '<button class="icon-btn" data-action="import" aria-label="Import roster PDF"' +
-      (state.busy ? ' disabled' : '') +
-      '>' + icon('upload') + '</button></header>'
-    );
+          icon(comparing ? 'close' : 'compare') + '</button>';
+      }
+      html +=
+        '<button class="icon-btn" data-action="import" aria-label="Import roster PDF"' +
+        (state.busy ? ' disabled' : '') + '>' + icon('upload') + '</button>';
+    }
+    return html + '</header>';
   }
 
   function errorBanner() {
@@ -599,6 +1146,8 @@
       '<button class="btn" data-action="import">' + icon('upload') +
       'Import roster PDF</button>' +
       '<button class="btn text" data-action="sample">Load sample roster</button>' +
+      '<button class="btn text" data-action="section" data-section="bus">' +
+      icon('bus') + 'View bus timetable</button>' +
       '<p class="hint">or drag a PDF onto this window</p>' +
       '</section>'
     );
@@ -925,6 +1474,100 @@
     return html + '</div>';
   }
 
+  // ----------------------------------------------------------- bus time ----
+
+  function busHeaderCard() {
+    var hint = notificationsSupported()
+      ? 'Keep this app open for the web alarm to fire.'
+      : 'Notifications are not available in this browser.';
+    return (
+      '<section class="card bus-head">' +
+      '<div class="bus-title-row">' +
+      '<div class="bus-icon">' + icon('bus') + '</div>' +
+      '<div><h2>Company shuttle schedule</h2>' +
+      '<p class="meta">Updated ' + esc(SHUTTLE.updatedLabel) +
+      ' · Phnom Penh time</p></div></div>' +
+      '<div class="bus-notice">' + icon('alarm') +
+      '<div><span>Alarms are available on the PNH → KTI side only. Each ' +
+      'switch rings once, 2 hours before departure.</span>' +
+      '<small>' + esc(hint) + '</small></div></div>' +
+      '</section>'
+    );
+  }
+
+  function tripRow(trip, route) {
+    var alarmLabel = trip.alarmLabel;
+    var enabled = !!state.alarms[trip.id];
+    var busy = !!state.alarmBusy[trip.id];
+    var nextRun = enabled ? nextRunLabel(trip.id) : null;
+    var html =
+      '<div class="trip-row" data-trip="' + esc(trip.id) + '">' +
+      '<span class="trip-num">' + trip.number + '</span>' +
+      '<div class="trip-times">' +
+      '<div class="time-block"><span class="time-label">Departs</span>' +
+      '<strong>' + esc(trip.departureLabel) + '</strong></div>' +
+      '<span class="trip-arrow" aria-hidden="true">→</span>' +
+      '<div class="time-block"><span class="time-label">Arrives</span>' +
+      '<strong>' + esc(trip.arrivalLabel) + '</strong></div>' +
+      '</div>';
+    if (alarmLabel != null) {
+      html +=
+        '<div class="trip-alarm">' +
+        '<div class="alarm-text">' +
+        '<span class="alarm-label' + (enabled ? ' on' : '') + '">Alarm ' +
+        esc(alarmLabel) + '</span>' +
+        '<span class="alarm-sub">' +
+        esc(enabled && nextRun != null ? nextRun : '2h before') +
+        '</span></div>' +
+        '<button class="switch" type="button" role="switch" aria-checked="' +
+        (enabled ? 'true' : 'false') + '" aria-label="Alarm for ' +
+        esc(trip.departureLabel) + ' departure from PNH to KTI" ' +
+        'data-action="alarm" data-trip="' + esc(trip.id) + '"' +
+        (busy ? ' disabled' : '') + '></button>' +
+        '</div>';
+    }
+    return html + '</div>';
+  }
+
+  function busView() {
+    if (!SHUTTLE) {
+      return (
+        '<section class="card"><div class="roster-head">' + icon('bus') +
+        '<h2>Bus Time</h2></div>' +
+        '<p class="meta">The shuttle schedule could not be loaded. ' +
+        'Rebuild the web app to include it.</p></section>'
+      );
+    }
+    var route = routeById(state.busRoute) || SHUTTLE.routes[0];
+    var trips = route.trips || [];
+    var activeCount = activeAlarmCount();
+    var html = busHeaderCard();
+    html +=
+      '<div class="route-tabs" role="group" aria-label="Shuttle route">';
+    for (var r = 0; r < SHUTTLE.routes.length; r++) {
+      var candidate = SHUTTLE.routes[r];
+      html +=
+        '<button class="route-tab" type="button" data-action="bus-route" ' +
+        'data-route="' + esc(candidate.id) + '" aria-pressed="' +
+        (candidate.id === route.id) + '">' + esc(candidate.label) + '</button>';
+    }
+    html += '</div>';
+    html +=
+      '<section class="route-card" aria-label="' + esc(route.label) + '">' +
+      '<div class="route-header"><div><h2>' + esc(route.label) + '</h2>' +
+      '<p>' + esc(route.pdfLabel + ' · ' + trips.length + ' trips') + '</p>' +
+      '</div>' +
+      (route.supportsAlarm && activeCount > 0
+        ? '<span class="alarm-badge">' + activeCount + ' alarm' +
+          (activeCount === 1 ? '' : 's') + ' set</span>'
+        : '') +
+      '</div><div class="trip-list">';
+    for (var i = 0; i < trips.length; i++) {
+      html += tripRow(trips[i], route);
+    }
+    return html + '</div></section>';
+  }
+
   // ------------------------------------------------------------ sheets ----
 
   function sheetHtml() {
@@ -1133,6 +1776,53 @@
     }
 
     switch (action) {
+      case 'open-nav':
+        state.drawerOpen = true;
+        state.focusNav = true;
+        render();
+        break;
+      case 'close-nav':
+        state.drawerOpen = false;
+        render();
+        break;
+      case 'section': {
+        var section = actionEl.getAttribute('data-section');
+        if (section !== 'calendar' && section !== 'bus') break;
+        state.page = section;
+        state.drawerOpen = false;
+        state.sheet = null;
+        store(STORAGE_SECTION, section);
+        render();
+        if (window.scrollTo) window.scrollTo(0, 0);
+        break;
+      }
+      case 'bus-route': {
+        var routeId = actionEl.getAttribute('data-route');
+        if (!routeId) break;
+        state.busRoute = routeId;
+        store(STORAGE_BUS_ROUTE, routeId);
+        render();
+        break;
+      }
+      case 'alarm': {
+        var tripId = actionEl.getAttribute('data-trip');
+        if (tripId) {
+          toggleAlarm(tripId, !state.alarms[tripId]);
+        }
+        break;
+      }
+      case 'install': {
+        if (!state.installPrompt) break;
+        var promptEvent = state.installPrompt;
+        state.installPrompt = null;
+        try {
+          promptEvent.prompt();
+        } catch (e) {
+          /* the browser withdrew the install prompt */
+        }
+        render();
+        break;
+      }
       case 'import': {
         var input = document.getElementById('file-input');
         if (input) input.click();
@@ -1320,10 +2010,19 @@
   }
 
   function boot() {
+    SHUTTLE = loadShuttleSchedule();
+    indexShuttle();
     installWorker();
     restore();
+    restoreAlarms();
+    state.page = initialSection();
+    state.busRoute = initialBusRoute();
+    scheduleAllAlarmTimers();
+    scheduleMidnightRefresh();
     render();
     installDragAndDrop();
+    registerServiceWorker();
+    listenForServiceWorkerMessages();
 
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', function (event) {
@@ -1332,14 +2031,46 @@
     document.addEventListener('change', function (event) {
       if (event.target && event.target.id === 'file-input') onFileChosen(event);
     });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') reconcileAlarms();
+    });
     document.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') return;
       resetDrag();
+      if (state.drawerOpen) {
+        state.drawerOpen = false;
+        render();
+        return;
+      }
       if (state.sheet) {
         state.sheet = null;
         render();
       }
     });
+
+    window.addEventListener('focus', function () {
+      reconcileAlarms();
+    });
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      state.installPrompt = event;
+      render();
+    });
+    window.addEventListener('appinstalled', function () {
+      state.installPrompt = null;
+      render();
+    });
+    if (window.matchMedia) {
+      var desktop = window.matchMedia('(min-width: 840px)');
+      var onDesktopChange = function (event) {
+        if (event.matches && state.drawerOpen) {
+          state.drawerOpen = false;
+          render();
+        }
+      };
+      if (desktop.addEventListener) desktop.addEventListener('change', onDesktopChange);
+      else if (desktop.addListener) desktop.addListener(onDesktopChange);
+    }
   }
 
   if (document.readyState === 'loading') {

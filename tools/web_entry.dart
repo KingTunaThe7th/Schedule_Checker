@@ -1,8 +1,10 @@
-// Bridge between the browser and the *existing* Dart roster parser.
+// Bridge between the browser and the *existing* Dart roster parser and shuttle
+// schedule.
 //
-// Compiled with `dart compile js` and inlined into the single-file web build, so
-// the web app and the Android app share exactly one implementation of the
-// parsing + shift-classification rules (no JS re-implementation to drift).
+// Compiled with `dart compile js` and inlined into the web build, so the web
+// app and the native app share exactly one implementation of the parsing,
+// shift-classification and shuttle-schedule rules (no JS re-implementation to
+// drift).
 //
 // Exposed API (called from web_app/app.js):
 //
@@ -10,9 +12,13 @@
 //     pagesJson: '[{"w":841.92,"h":595.32,"words":[[l,t,r,b,"text"],...]},...]'
 //     returns:   '{"ok":true,"roster":{...}}'
 //                '{"ok":false,"message":"...","details":"..."}'
+//
+//   window.shuttleScheduleJson() -> JSON string
+//     returns the company shuttle routes, trips and alarm metadata.
 import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:schedule_checker/models/shuttle_schedule.dart';
 import 'package:schedule_checker/parsing/parse_exception.dart';
 import 'package:schedule_checker/parsing/roster_parser.dart';
 import 'package:schedule_checker/parsing/text_chunk.dart';
@@ -21,8 +27,43 @@ import 'package:schedule_checker/parsing/text_chunk.dart';
 @JS('parseRoster')
 external set _publishParser(JSFunction function);
 
+/// Publishes the shuttle timetable as `window.shuttleScheduleJson`.
+@JS('shuttleScheduleJson')
+external set _publishShuttleSchedule(JSFunction function);
+
 void main() {
   _publishParser = _parseRoster.toJS;
+  _publishShuttleSchedule = _shuttleScheduleJson.toJS;
+}
+
+JSString _shuttleScheduleJson() {
+  return jsonEncode({
+    'updatedLabel': shuttleScheduleUpdatedLabel,
+    'timeZone': shuttleTimeZoneName,
+    'alarmLeadMinutes': shuttleAlarmLeadMinutes,
+    'routes': [
+      for (final route in ShuttleRoute.values)
+        {
+          'id': route.name,
+          'label': route.label,
+          'pdfLabel': route.pdfLabel,
+          'supportsAlarm': route.supportsAlarm,
+          'trips': [
+            for (final trip in shuttleTripsFor(route))
+              {
+                'id': trip.id,
+                'number': trip.number,
+                'departureMinutes': trip.departureMinutes,
+                'arrivalMinutes': trip.arrivalMinutes,
+                'departureLabel': trip.departureLabel,
+                'arrivalLabel': trip.arrivalLabel,
+                'alarmMinutes': trip.alarmMinutes,
+                'alarmLabel': trip.alarmLabel,
+              },
+          ],
+        },
+    ],
+  }).toJS;
 }
 
 JSString _parseRoster(JSString pagesJson, JSString fileName) {

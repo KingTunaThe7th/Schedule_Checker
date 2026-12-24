@@ -76,11 +76,15 @@ void main() {
         .where((shift) => shift.kind == ShiftKind.standby)
         .toList();
     expect(standby, isNotEmpty);
-    expect(standby.every((shift) => shift.durationLabel == '9h'), isTrue);
+    const expectedDurations = {'22:00-07:00': '9h', '23:00-07:00': '8h'};
     expect(
-      standby
-          .map((shift) => shift.raw)
-          .every((raw) => raw == '22:00-07:00' || raw == '23:00-07:00'),
+      standby.every(
+        (shift) => shift.durationLabel == expectedDurations[shift.raw],
+      ),
+      isTrue,
+    );
+    expect(
+      standby.map((shift) => shift.raw).every(expectedDurations.containsKey),
       isTrue,
     );
   });

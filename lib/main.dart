@@ -4,8 +4,11 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'app.dart';
 import 'data/roster_repository.dart';
+import 'data/shuttle_alarm_repository.dart';
 import 'parsing/pdf_roster_importer.dart';
+import 'services/bus_alarm_scheduler.dart';
 import 'state/roster_controller.dart';
+import 'state/shuttle_alarm_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,14 +17,30 @@ Future<void> main() async {
   // native PDFium bindings must be initialised explicitly.
   await pdfrxFlutterInitialize();
 
-  // Local, on-device storage for the last imported roster.
+  // Local, on-device storage for the last imported roster and shuttle alarms.
   await Hive.initFlutter();
+
+  initializeShuttleTimeZones();
 
   final repository = await RosterRepository.open();
   final controller = RosterController(repository, const PdfRosterImporter());
 
-  runApp(ScheduleCheckerApp(controller: controller));
+  final alarmStore = await HiveShuttleAlarmStore.open();
+  BusAlarmScheduler alarmScheduler;
+  try {
+    alarmScheduler = await LocalBusAlarmScheduler.create();
+  } catch (_) {
+    alarmScheduler = const UnavailableBusAlarmScheduler();
+  }
+  final alarmController = ShuttleAlarmController(alarmStore, alarmScheduler);
+
+  runApp(
+    ScheduleCheckerApp(
+      controller: controller,
+      alarmController: alarmController,
+    ),
+  );
 
   // Restore the previous session in the background (shows a spinner meanwhile).
-  await controller.bootstrap();
+  await Future.wait([controller.bootstrap(), alarmController.bootstrap()]);
 }

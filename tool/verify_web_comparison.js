@@ -101,7 +101,8 @@ const context = vm.createContext({
   Number,
   parseInt,
   isNaN,
-  setTimeout
+  setTimeout: () => 0,
+  clearTimeout: () => {}
 });
 
 vm.runInContext(code, context);

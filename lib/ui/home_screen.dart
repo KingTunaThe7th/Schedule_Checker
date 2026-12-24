@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -9,7 +10,10 @@ import '../models/employee.dart';
 import '../models/employee_comparison.dart';
 import '../models/roster.dart';
 import '../state/roster_controller.dart';
+import '../state/shuttle_alarm_controller.dart';
 import '../theme/app_theme.dart';
+import 'widgets/app_side_panel.dart';
+import 'widgets/bus_times_view.dart';
 import 'widgets/day_detail_sheet.dart';
 import 'widgets/employee_comparison_view.dart';
 import 'widgets/employee_selector.dart';
@@ -19,67 +23,137 @@ import 'widgets/roster_summary_header.dart';
 import 'widgets/shift_legend.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.controller});
+  const HomeScreen({
+    super.key,
+    required this.controller,
+    required this.alarmController,
+  });
 
   final RosterController controller;
+  final ShuttleAlarmController alarmController;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _gridView = true;
+  AppSection _section = AppSection.shiftCalendar;
+  late final Listenable _listenable;
 
   RosterController get _controller => widget.controller;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _listenable = Listenable.merge([_controller, widget.alarmController]);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.alarmController.reconcilePending());
+    }
+  }
+
+  void _selectSection(AppSection section) {
+    if (_section == section) return;
+    setState(() => _section = section);
+  }
+
+  static const double _sidebarBreakpoint = 840;
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: _listenable,
       builder: (context, _) {
         final controller = _controller;
         final roster = controller.roster;
         final compare = controller.compareEmployee;
+        final wide = MediaQuery.sizeOf(context).width >= _sidebarBreakpoint;
+        final sidePanel = AppSidePanel(
+          selected: _section,
+          onSelected: _selectSection,
+          activeAlarmCount: widget.alarmController.activeAlarmCount,
+        );
+
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Shift Calendar'),
-            actions: [
-              if (roster != null && roster.employees.length > 1)
-                IconButton(
-                  tooltip: compare == null
-                      ? 'Compare two employees'
-                      : 'Exit comparison',
-                  onPressed: controller.toggleCompare,
-                  icon: Icon(
-                    compare == null ? Icons.compare_arrows : Icons.close,
+            title: Text(_section.label),
+            actions: _section == AppSection.shiftCalendar
+                ? [
+                    if (roster != null && roster.employees.length > 1)
+                      IconButton(
+                        tooltip: compare == null
+                            ? 'Compare two employees'
+                            : 'Exit comparison',
+                        onPressed: controller.toggleCompare,
+                        icon: Icon(
+                          compare == null ? Icons.compare_arrows : Icons.close,
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Import another roster PDF',
+                      onPressed: controller.isImporting
+                          ? null
+                          : controller.pickAndImport,
+                      icon: const Icon(Icons.upload_file_outlined),
+                    ),
+                    PopupMenuButton<String>(
+                      onSelected: (value) {
+                        if (value == 'clear') _confirmClear();
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem<String>(
+                          value: 'clear',
+                          enabled: roster != null,
+                          child: const Text('Remove saved roster'),
+                        ),
+                      ],
+                    ),
+                  ]
+                : null,
+          ),
+          drawer: wide
+              ? null
+              : Drawer(
+                  width: 288,
+                  child: AppSidePanel(
+                    selected: _section,
+                    activeAlarmCount: widget.alarmController.activeAlarmCount,
+                    onSelected: (section) {
+                      Navigator.of(context).pop();
+                      _selectSection(section);
+                    },
                   ),
                 ),
-              IconButton(
-                tooltip: 'Import another roster PDF',
-                onPressed: controller.isImporting
-                    ? null
-                    : controller.pickAndImport,
-                icon: const Icon(Icons.upload_file_outlined),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'clear') _confirmClear();
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem<String>(
-                    value: 'clear',
-                    enabled: roster != null,
-                    child: const Text('Remove saved roster'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          body: Column(
+          body: Row(
             children: [
-              if (controller.isImporting)
-                const LinearProgressIndicator(minHeight: 3),
-              Expanded(child: _buildBody(context, controller)),
+              if (wide) ...[
+                SizedBox(width: 248, child: sidePanel),
+                const VerticalDivider(width: 1),
+              ],
+              Expanded(
+                child: _section == AppSection.shiftCalendar
+                    ? Column(
+                        children: [
+                          if (controller.isImporting)
+                            const LinearProgressIndicator(minHeight: 3),
+                          Expanded(
+                            child: _buildCalendarBody(context, controller),
+                          ),
+                        ],
+                      )
+                    : BusTimesView(controller: widget.alarmController),
+              ),
             ],
           ),
         );
@@ -87,7 +161,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildBody(BuildContext context, RosterController controller) {
+  Widget _buildCalendarBody(BuildContext context, RosterController controller) {
     if (controller.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -169,9 +243,8 @@ class _HomeScreenState extends State<HomeScreen> {
             Expanded(
               child: Text(
                 'Daily shifts',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
             SegmentedButton<bool>(
@@ -257,9 +330,8 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 16),
         Text(
           'Side-by-side',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 10),
         const ShiftLegend(),

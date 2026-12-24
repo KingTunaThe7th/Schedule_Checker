@@ -17,6 +17,9 @@ calendar month by month — or puts two employees **side by side** for compariso
 5. **View** — calendar grid or list of every day of the month, colour coded.
 6. **Compare** — pick a second employee and see both schedules day by day, with
    identical shifts, shared days off and differences called out.
+7. **Bus Time** — open the navigation side panel and check the company shuttle
+   timetable (PNH ↔ KTI), with optional one-shot alarms on PNH → KTI trips.
+   Bus Time works without importing a roster.
 
 ### Colour rules
 
@@ -60,6 +63,38 @@ The second selection is persisted with the roster (`comparePayrollNo` in the
 Hive box; `shiftCalendar.comparePayrollNo.v1` in the web build) and revalidated
 when a new PDF is imported.
 
+## Navigation side panel & Bus Time (Android + web)
+
+Both the Flutter app and the web app use a navigation side panel with two
+sections: **Shift Calendar** and **Bus Time**. On wide screens (≥ 840 px/dp) the
+panel is persistent; on phones it opens as a navigation drawer. Bus Time works
+without importing a roster.
+
+**Bus Time** shows the company shuttle schedule from
+`COMPANY_SHUTTLE -Schedule-update-09Oct.pdf` (*updated 09 October 2025*),
+pinned to Phnom Penh time (the web app reads the same Dart schedule model as
+the Flutter app):
+
+- **PNH → KTI** (PDF: `PPIA → TIA`) — 21 departures, 03:30–21:00.
+- **KTI → PNH** (PDF: `TIA → PPIA`) — 25 departures.
+
+Only **PNH → KTI** rows have an alarm switch, one per departure. Enabling one
+schedules a **one-shot** alert **2 hours before departure**, for the next
+occurrence only (today if the alarm time is still ahead, otherwise tomorrow).
+
+- **Android**: high-priority local notification via
+  `flutter_local_notifications`, persisted in its own `hive_ce` box. It can
+  fire with the app closed. Android 13+ asks for notification permission;
+  Android 14+ also asks for *Alarms & reminders* (exact-alarm) permission and
+  refuses to schedule an inexact fallback if denied.
+- **Web**: notification via the browser Notification API / service worker,
+  persisted in `localStorage` (`shiftCalendar.busAlarms.v1`). Web alarms fire
+  while the app/page is open; reliable delivery with the app fully closed would
+  need a push server. On iPhone/iPad, add the PWA to the Home Screen to receive
+  notifications where iOS supports them.
+
+Turning a switch off cancels the pending alarm.
+
 ## The PDF layout the parser expects
 
 Extracted from `12. Roster WBA for Dec 2026_Send - signed.pdf` (A4 landscape,
@@ -93,43 +128,62 @@ lib/
 ├── main.dart                     # pdfrx + Hive init, controller wiring
 ├── app.dart                      # MaterialApp
 ├── models/                       # Roster, Employee, DayShift, ShiftKind,
-│                                 #   EmployeeComparison (pure comparison rules)
+│                                 #   EmployeeComparison, ShuttleSchedule
 ├── parsing/
 │   ├── text_chunk.dart           # positioned text (no pdfrx types)
 │   ├── roster_parser.dart        # pure-Dart layout parser
 │   └── pdf_roster_importer.dart  # pdfrx glyph extraction -> parser
-├── data/roster_repository.dart   # Hive persistence (JSON, no codegen)
-├── state/roster_controller.dart  # ChangeNotifier: import/selection/errors
+├── data/                         # Hive persistence: roster + shuttle alarms
+├── services/bus_alarm_scheduler.dart  # Android local-notification scheduler
+├── state/                        # roster + shuttle alarm controllers
 ├── theme/app_theme.dart          # M3 theme + shift palette
-└── ui/                           # home screen + widgets
+└── ui/                           # home screen, side panel, Bus Time + widgets
 test/                             # parser/model/widget tests + real fixtures
 tool/                             # pure-Dart verification scripts
 tools/
 ├── web_entry.dart                # dart:js_interop bridge (window.parseRoster)
 └── build_single_file.py          # assembles dist/shift-calendar.html
-web_app/                          # sources for the single-file web build
+web_app/                          # sources for the cross-device web app
 ├── index.template.html, app.css, app.js, icon-180.png
+├── manifest.webmanifest, sw.template.js, icons/
 └── vendor/                       # PDF.js (downloaded once, inlined, git-ignored)
-dist/shift-calendar.html          # ← the single-file web app (git-ignored)
+dist/web/                         # ← installable PWA (deploy this folder)
+dist/shift-calendar.html          # ← single-file web app (git-ignored)
 ```
 
-## Web build — one file, no server
+## Web app — Android, iOS, desktop (PWA + single file)
 
-`dist/shift-calendar.html` (**~2 MB**) is a **self-contained** build of the same
-app: open it directly, email it, or drop it on any static host. Everything is
-inlined — the UI (HTML/CSS/JS), PDF.js + its worker, the compiled Dart parser,
-an icon and a sample roster. Nothing is fetched at runtime.
+The web app is built from the same `web_app/` sources as two artefacts:
+
+- **`dist/web/`** — an installable **PWA** (manifest, icons, offline service
+  worker). Deploy this folder to any HTTPS static host (GitHub Pages, Netlify,
+  Cloudflare Pages, etc.) or test locally. It works on Android Chrome, iOS
+  Safari (including *Add to Home Screen*), and desktop browsers.
+- **`dist/shift-calendar.html`** (**~2 MB**) — one **self-contained** file:
+  open it directly, email it, or drop it on any static host. Everything is
+  inlined — the UI (HTML/CSS/JS), PDF.js + its worker, the compiled Dart parser,
+  an icon and a sample roster. Nothing is fetched at runtime.
 
 ```bash
-python3 tools/build_single_file.py            # rebuild (needs `dart` on PATH)
+python3 tools/build_single_file.py            # rebuild both (needs `dart` on PATH)
 ```
 
-Two ways to run it:
+Ways to run it:
 
 | How | Command | Notes |
 | --- | --- | --- |
-| Open the file | double-click `dist/shift-calendar.html` | works offline; `localStorage` may be blocked on `file://` (falls back to in-memory) |
-| Serve locally | `python3 -m http.server 8080 --directory dist` → `http://localhost:8080/shift-calendar.html` | persistence works; add `--bind 0.0.0.0` to open it from a phone on the same Wi-Fi |
+| Deploy PWA | upload `dist/web/` to any HTTPS static host | installable, offline, notifications where supported |
+| Serve PWA locally | `python3 -m http.server 8080 --directory dist/web` → `http://localhost:8080/` | service worker + offline cache work on `localhost` |
+| Phone on same Wi-Fi | `python3 -m http.server 8080 --bind 0.0.0.0 --directory dist/web` | app works over HTTP; PWA install/service worker need HTTPS (or `localhost`) |
+| Open single file | double-click `dist/shift-calendar.html` | works offline; `localStorage` may be blocked on `file://` (falls back to in-memory) |
+
+The layout is responsive from 320 px phones through tablets and desktops:
+below 840 px the side panel becomes a drawer, at ≥ 840 px it stays visible.
+The PWA ships safe-area handling, 44 px touch targets, 16 px inputs (no iOS
+Safari zoom), a web app manifest with maskable icons, and a service worker that
+precaches the app for offline use. Use the browser's install prompt / *Add to
+Home Screen*; the PWA also exposes **Shift Calendar** and **Bus Time**
+shortcuts (`?section=bus` opens Bus Time directly).
 
 **Phones / iOS**: the page is responsive (safe-area insets, 44 px targets, 16 px
 inputs so Safari doesn't zoom), and ships the `apple-mobile-web-app-*` meta tags
@@ -152,23 +206,31 @@ it ever gets stranded. The hint line is hidden on touch-only devices
 
 The compare view is mirrored in `web_app/app.js` (same match rules, same
 `--shift-*` palette, same `All / Matches / Differences` filters) and verified by
-`node tool/verify_web_comparison.js`.
+`node tool/verify_web_comparison.js`. Bus Time, the navigation drawer/sidebar,
+localStorage alarm persistence and web notification scheduling are verified by
+`node tool/verify_web_shuttle.js`.
 
-`tools/web_entry.dart` exposes `window.parseRoster(pagesJson, fileName)` and is
-compiled with `dart compile js`. It imports the **same** `lib/parsing` +
-`lib/models` sources the Android app uses, so the layout algorithm, the
-`22:00→07:00` stand-by rule and the colour mapping cannot drift between
-platforms. PDF.js is used only to turn glyphs into positioned words:
+`tools/web_entry.dart` exposes `window.parseRoster(pagesJson, fileName)` and
+`window.shuttleScheduleJson()` and is compiled with `dart compile js`. It
+imports the **same** `lib/parsing` + `lib/models` sources the native app uses,
+so the layout algorithm, the `22:00→07:00` stand-by rule, the colour mapping
+and all 46 shuttle trips cannot drift between platforms. PDF.js is used only to
+turn glyphs into positioned words:
 
 ```
 PDF  →  PDF.js getTextContent()  →  [{w,h,words:[[l,t,r,b,text]…]}]  →  parseRoster()  →  UI
 ```
 
-Verified in headless Chromium at an iPhone 13 viewport: real signed PDF →
-**December 2026, 44 staff**, 31 cells/row, search `11899` → *Nov Sina*, purple
-`#E1BEE7` stand-by cell, `#BBDEFB` days off, `#ECEFF1` training, day-detail sheet,
-31-row list view, selection restored after reload, zero console errors — and the
-same flow works from `file://`.
+Verified in headless Chromium: real signed PDF → **December 2026, 44 staff**,
+31 cells/row, search `11899` → *Nov Sina*, purple `#E1BEE7` stand-by cell,
+`#BBDEFB` days off, `#ECEFF1` training, day-detail sheet, 31-row list view,
+selection restored after reload, zero console errors — and the same flow works
+from `file://`. The PWA build was checked at 320/360/390/423/768/839/840/1024/1280
+px with no horizontal overflow, the sidebar switches from drawer to persistent
+at 840 px, the service worker caches the shell and the app reloads offline.
+Bus Time renders 21 alarm switches on PNH → KTI, 0 on KTI → PNH, and both
+routes persist their selection; the web alarm test covers permission denial,
+one-shot firing and clearing.
 
 Drag & drop (Chromium, 1280x800): `dragenter` reveals the overlay (computed
 opacity settles at `1`, `aria-hidden="false"`, `pointer-events: none` so the page
@@ -186,8 +248,9 @@ hidden by `@media (hover: none)` on touch-only devices.
 flutter analyze                     # 0 issues
 dart run tool/verify_parser.dart    # parses the real PDF geometry -> 44 x 31
 dart run tool/verify_models.dart    # classification, durations, JSON, comparison
+python3 tools/build_single_file.py  # rebuild dist/web/ PWA + dist/shift-calendar.html
 node tool/verify_web_comparison.js  # web compare UI in a headless VM
-python3 tools/build_single_file.py  # rebuild the single-file web app
+node tool/verify_web_shuttle.js     # web Bus Time + side panel + alarms in a Node VM
 flutter test                        # unit + widget tests
 ```
 
@@ -195,6 +258,9 @@ flutter test                        # unit + widget tests
 stubbed DOM/localStorage, restores a two-employee roster and drives the compare
 toggle, filter chips, day sheet and swap — useful because the web UI is a
 separate implementation from the Flutter widgets.
+`tool/verify_web_shuttle.js` loads the compiled Dart shuttle schedule and
+exercises route tabs, 21/25 trip counts, alarm toggles, permission denial,
+one-shot timer firing, the mobile drawer and `?section=bus` shortcuts.
 
 `tool/verify_*.dart` need no native toolchain, so they also work on machines
 without clang/NDK. `flutter test` builds native asset hooks, which on Linux
@@ -211,7 +277,11 @@ Notes:
 
 - `pdfrx` ships PDFium through Dart **native assets**; the Android build needs an
   NDK (`sdkmanager "ndk;28.2.13676358"`).
+- `flutter_local_notifications` requires `compileSdk 36`, Java 17 and core
+  library desugaring (`desugar_jdk_libs:2.1.4`); the manifest declares
+  `POST_NOTIFICATIONS`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED`,
+  `SCHEDULE_EXACT_ALARM` and the plugin's scheduled-notification receivers.
 - In debug builds the empty screen offers *Load sample roster (debug)*, which
   parses `assets/sample_roster.pdf` (fictional staff) through the same pdfrx
   pipeline — handy for a smoke test without a real roster.
-- Imported PDFs and the parsed roster stay on the device.
+- Imported PDFs, the parsed roster and bus alarm selections stay on the device.

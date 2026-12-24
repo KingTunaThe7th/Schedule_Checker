@@ -101,8 +101,13 @@ void main() {
     );
 
     // Tuesday is index 1 in the Monday-first header row.
+    expect(find.text('1'), findsOneWidget);
+    final dayCell = find.ancestor(
+      of: find.text('1'),
+      matching: find.byType(InkWell),
+    );
     final tuesday = tester.getCenter(find.text('Tue'));
-    final dayOne = tester.getCenter(find.text('1'));
+    final dayOne = tester.getCenter(dayCell);
     expect(
       (tuesday.dx - dayOne.dx).abs() < 12,
       isTrue,
