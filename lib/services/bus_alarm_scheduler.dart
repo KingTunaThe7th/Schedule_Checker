@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -58,7 +60,7 @@ class UnavailableBusAlarmScheduler implements BusAlarmScheduler {
 class LocalBusAlarmScheduler implements BusAlarmScheduler {
   LocalBusAlarmScheduler._(this._plugin, this._android, this._location);
 
-  static const String channelId = 'bus_alarm';
+  static const String channelId = 'bus_alarm_v2';
   static const String channelName = 'Bus alarms';
   static const String channelDescription =
       'Reminder two hours before a PNH to KTI company shuttle departure.';
@@ -147,21 +149,24 @@ class LocalBusAlarmScheduler implements BusAlarmScheduler {
           '${trip.route.label} departs at ${trip.departureLabel} '
           'and arrives at ${trip.arrivalLabel}.',
       scheduledDate: scheduled,
-      notificationDetails: const NotificationDetails(
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           channelId,
           channelName,
           channelDescription: channelDescription,
           importance: Importance.max,
-          priority: Priority.high,
+          priority: Priority.max,
           category: AndroidNotificationCategory.alarm,
           audioAttributesUsage: AudioAttributesUsage.alarm,
           enableVibration: true,
           playSound: true,
+          fullScreenIntent: true,
+          // Notification.FLAG_INSISTENT (4) repeats alarm sound/vibration until dismissed.
+          additionalFlags: Int32List.fromList(<int>[4]),
           visibility: NotificationVisibility.public,
         ),
       ),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.alarmClock,
       payload: trip.id,
     );
   }
