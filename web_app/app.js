@@ -70,7 +70,9 @@
       'M22 5.72 17.6 2.2l-1.2 1.6L20.8 7.32 22 5.72ZM7.6 3.8 6.4 2.2 2 5.72l1.2 1.6L7.6 3.8ZM12 4a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 16a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm1-12h-2v5l4.25 2.52.75-1.23-3-1.79V8Z',
     lock:
       'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2ZM9 6a3 3 0 0 1 6 0v2H9V6Zm3 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z',
-    install: 'M19 9h-4V3H9v6H5l7 7 7-7ZM5 18v2h14v-2H5Z'
+    install: 'M19 9h-4V3H9v6H5l7 7 7-7ZM5 18v2h14v-2H5Z',
+    share:
+      'M16 5l-1.42 1.42-1.59-1.59V16h-2V4.83L9.42 6.42 8 5l4-4 4 4Zm4 6h-2v7H6v-7H4v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7Z'
   };
 
   function icon(name, cls) {
@@ -109,6 +111,7 @@
   var STORAGE_SECTION = 'shiftCalendar.section.v1';
   var STORAGE_BUS_ROUTE = 'shiftCalendar.busRoute.v1';
   var STORAGE_ALARMS = 'shiftCalendar.busAlarms.v1';
+  var STORAGE_IOS_HINT = 'shiftCalendar.iosInstallHintDismissed.v1';
 
   // Asia/Phnom_Penh is UTC+7 all year (no daylight saving time).
   var SHUTTLE_TZ_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -208,6 +211,56 @@
       if (Object.prototype.hasOwnProperty.call(state.alarms, id)) count++;
     }
     return count;
+  }
+
+  function isIosSafari() {
+    if (!window.navigator || !window.navigator.userAgent) return false;
+    var ua = String(window.navigator.userAgent);
+    var ios =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (window.navigator.platform === 'MacIntel' &&
+        window.navigator.maxTouchPoints > 1);
+    if (!ios) return false;
+    // Third-party iOS browsers have their own UA tokens; point Safari users to
+    // the one-time Home Screen install flow.
+    return !/CriOS|FxiOS|EdgiOS|OPiOS|Android/i.test(ua);
+  }
+
+  function isStandalone() {
+    if (window.navigator && window.navigator.standalone === true) return true;
+    try {
+      if (
+        window.matchMedia &&
+        window.matchMedia('(display-mode: standalone)').matches
+      ) {
+        return true;
+      }
+    } catch (e) {
+      /* fall through */
+    }
+    return false;
+  }
+
+  function iosInstallHint() {
+    if (
+      !isIosSafari() ||
+      isStandalone() ||
+      restoreKey(STORAGE_IOS_HINT) === '1'
+    ) {
+      return '';
+    }
+    return (
+      '<div class="ios-hint" role="note">' +
+      '<div class="ios-hint-icon">' + icon('share') + '</div>' +
+      '<div class="ios-hint-text">' +
+      '<b>Use it in one tap from your Home Screen</b>' +
+      '<span>Tap <strong>Share</strong> ' + icon('share') +
+      ', then <strong>Add to Home Screen</strong>. The new icon opens ' +
+      'full-screen with one tap.</span></div>' +
+      '<button class="icon-btn" type="button" data-action="dismiss-ios-hint" ' +
+      'aria-label="Dismiss Home Screen tip">' + icon('close') + '</button>' +
+      '</div>'
+    );
   }
 
   function initialSection() {
@@ -341,6 +394,9 @@
 
   function appIconUrl() {
     try {
+      if (window.__SHIFT_CALENDAR_PWA__ && window.location && window.location.href) {
+        return new URL('icons/icon-192.png', window.location.href).href;
+      }
       if (!document.querySelector) return null;
       var link = document.querySelector('link[rel="icon"]');
       return link && link.href ? link.href : null;
@@ -1064,6 +1120,7 @@
     html += '<div class="workspace">';
     html += appbar();
     html += '<main class="container">';
+    html += iosInstallHint();
     if (state.page === 'bus') {
       html += busView();
     } else {
@@ -1785,6 +1842,10 @@
         state.drawerOpen = false;
         render();
         break;
+      case 'dismiss-ios-hint':
+        store(STORAGE_IOS_HINT, '1');
+        render();
+        break;
       case 'section': {
         var section = actionEl.getAttribute('data-section');
         if (section !== 'calendar' && section !== 'bus') break;
@@ -2012,6 +2073,10 @@
   function boot() {
     SHUTTLE = loadShuttleSchedule();
     indexShuttle();
+    if (isStandalone() && document.documentElement &&
+        document.documentElement.classList) {
+      document.documentElement.classList.add('standalone');
+    }
     installWorker();
     restore();
     restoreAlarms();

@@ -50,6 +50,7 @@ body {
 button {
   font: inherit;
   color: inherit;
+  touch-action: manipulation;
 }
 
 /* ---------- app bar ---------- */
@@ -1430,6 +1431,73 @@ body.nav-open {
   height: 16px;
   flex: 0 0 auto;
   fill: currentColor;
+}
+
+/* ---------- iOS Safari Home Screen tip ---------- */
+
+.ios-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(11, 87, 208, 0.22);
+  border-radius: 14px;
+  background: #eef4ff;
+  color: var(--on-surface);
+}
+
+.ios-hint-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.ios-hint-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: currentColor;
+}
+
+.ios-hint-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ios-hint-text b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+
+.ios-hint-text span {
+  color: var(--muted);
+}
+
+.ios-hint-text svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+  fill: currentColor;
+}
+
+.ios-hint .icon-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  margin: -5px -5px 0 0;
+}
+
+.ios-hint .icon-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 /* ---------- bus time ---------- */

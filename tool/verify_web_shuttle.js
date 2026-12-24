@@ -116,9 +116,21 @@ function makeHarness(options = {}) {
     };
   }
 
+  var navigator = undefined;
+  if (options.ios) {
+    navigator = {
+      userAgent:
+        options.ios === 'chrome'
+          ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1'
+          : 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      standalone: !!options.standalone,
+      maxTouchPoints: 5
+    };
+  }
   const window = {
     location: { search: options.search || '', protocol: 'https:', href: 'https://example.test/' },
     Notification: options.notifications === false ? undefined : FakeNotification,
+    navigator,
     addEventListener(type, fn) {
       listeners.window[type] = fn;
     },
@@ -296,6 +308,30 @@ function count(html, needle) {
     storage: { 'shiftCalendar.section.v1': 'calendar' }
   });
   check('?section=bus opens Bus Time directly', shortcut.root.innerHTML.includes('Company shuttle schedule'));
+
+  // iPhone Safari shows the one-time Home Screen install hint once.
+  const ios = makeHarness({ ios: 'safari' });
+  check(
+    'iPhone Safari shows the one-tap Home Screen tip',
+    ios.root.innerHTML.includes('Use it in one tap from your Home Screen') &&
+      ios.root.innerHTML.includes('Add to Home Screen')
+  );
+  ios.click({ 'data-action': 'dismiss-ios-hint' });
+  check(
+    'the Home Screen tip can be dismissed and stays dismissed',
+    ios.storage['shiftCalendar.iosInstallHintDismissed.v1'] === '1' &&
+      !ios.root.innerHTML.includes('Use it in one tap from your Home Screen')
+  );
+  const standalone = makeHarness({ ios: 'safari', standalone: true });
+  check(
+    'installed Home Screen app hides the install tip',
+    !standalone.root.innerHTML.includes('Use it in one tap from your Home Screen')
+  );
+  const iosChrome = makeHarness({ ios: 'chrome' });
+  check(
+    'non-Safari iOS browsers do not show the Safari tip',
+    !iosChrome.root.innerHTML.includes('Use it in one tap from your Home Screen')
+  );
 
   if (failures) {
     console.error('\n' + failures + ' WEB SHUTTLE CHECK(S) FAILED');

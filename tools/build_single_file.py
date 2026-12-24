@@ -112,9 +112,11 @@ def render_html(
     worker: pathlib.Path,
     sample_pdf: pathlib.Path,
     icon: pathlib.Path,
+    apple_touch_icon: str,
     head_extra: str,
     config_script: str,
 ) -> str:
+    icon_b64 = base64.b64encode(icon.read_bytes()).decode("ascii")
     replacements = {
         "{{CSS}}": guard(css),
         "{{PDFJS}}": guard(pdfjs),
@@ -124,7 +126,8 @@ def render_html(
         "{{CONFIG_SCRIPT}}": config_script,
         "{{PDF_WORKER_B64}}": base64.b64encode(worker.read_bytes()).decode("ascii"),
         "{{SAMPLE_PDF_B64}}": base64.b64encode(sample_pdf.read_bytes()).decode("ascii"),
-        "{{ICON_B64}}": base64.b64encode(icon.read_bytes()).decode("ascii"),
+        "{{ICON_B64}}": icon_b64,
+        "{{APPLE_TOUCH_ICON}}": apple_touch_icon,
     }
     html = template
     for placeholder, value in replacements.items():
@@ -146,6 +149,8 @@ def build_pwa(html: str) -> None:
     icons_dst.mkdir(parents=True, exist_ok=True)
     for icon_file in sorted(icons_src.glob("*.png")):
         shutil.copyfile(icon_file, icons_dst / icon_file.name)
+    apple_icon = WEB_APP / "icon-180.png"
+    shutil.copyfile(apple_icon, icons_dst / "icon-180.png")
     shutil.copyfile(manifest_src, PWA_DIST / "manifest.webmanifest")
 
     index_path = PWA_DIST / "index.html"
@@ -157,6 +162,7 @@ def build_pwa(html: str) -> None:
     digest.update(html.encode("utf-8"))
     digest.update(manifest_src.read_bytes())
     digest.update(sw_template.encode("utf-8"))
+    digest.update(apple_icon.read_bytes())
     for icon_file in sorted(icons_src.glob("*.png")):
         digest.update(icon_file.read_bytes())
     cache_version = digest.hexdigest()[:12]
@@ -189,12 +195,14 @@ def main() -> None:
         worker=worker,
         sample_pdf=sample_pdf,
         icon=icon,
+        apple_touch_icon="icons/icon-180.png",
         head_extra='<link rel="manifest" href="manifest.webmanifest" />',
         config_script="window.__SHIFT_CALENDAR_PWA__ = true;",
     )
     build_pwa(pwa_html)
 
     # Single-file build: open it directly, email it, or drop it anywhere.
+    icon_b64 = base64.b64encode(icon.read_bytes()).decode("ascii")
     single_html = render_html(
         template,
         css=css,
@@ -204,6 +212,7 @@ def main() -> None:
         worker=worker,
         sample_pdf=sample_pdf,
         icon=icon,
+        apple_touch_icon="data:image/png;base64," + icon_b64,
         head_extra="",
         config_script="window.__SHIFT_CALENDAR_PWA__ = false;",
     )

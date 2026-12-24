@@ -180,10 +180,19 @@ Ways to run it:
 The layout is responsive from 320 px phones through tablets and desktops:
 below 840 px the side panel becomes a drawer, at ≥ 840 px it stays visible.
 The PWA ships safe-area handling, 44 px touch targets, 16 px inputs (no iOS
-Safari zoom), a web app manifest with maskable icons, and a service worker that
-precaches the app for offline use. Use the browser's install prompt / *Add to
-Home Screen*; the PWA also exposes **Shift Calendar** and **Bus Time**
-shortcuts (`?section=bus` opens Bus Time directly).
+Safari zoom), a proper `apple-touch-icon`, full-screen standalone display, a web
+app manifest with maskable icons, and a service worker that precaches the app
+for offline use.
+
+**iPhone / iPad one-tap use:** open the deployed HTTPS URL in Safari, tap
+**Share → Add to Home Screen** once (iOS does not allow a website to install
+itself with one tap), then launch the new Home Screen icon with a single tap.
+It opens full-screen as a standalone app with the sidebar, Bus Time, offline
+cache and a one-tap URL shortcut (`?section=bus` opens Bus Time directly; add
+the Home Screen icon from that URL to launch straight into Bus Time). Safari on
+iOS shows an in-app install tip until dismissed. On Android/desktop browsers the
+install prompt and manifest **Shift Calendar** / **Bus Time** shortcuts are
+available.
 
 **Phones / iOS**: the page is responsive (safe-area insets, 44 px targets, 16 px
 inputs so Safari doesn't zoom), and ships the `apple-mobile-web-app-*` meta tags
